@@ -117,13 +117,15 @@
       </select>
     </div>
 </div>
+[%# [Changed by Claude under the guidance of Michael McClennen: the table specifier is
+    PUBLICATION_DATA, as the data service now names it. It was PUBLICATIONS.] %]
 <div class="form-group">
-    <label class="col-sm-4 control-label" for="permission_PUBLICATIONS">Official Publications</label>
+    <label class="col-sm-4 control-label" for="permission_PUBLICATION_DATA">Official Publications</label>
     <div class="col-sm-8">
-      <select class="form-control autosave" name="permission[PUBLICATIONS]" id="permission_PUBLICATIONS">
-     	<option value="default"[% IF ! user.permission.PUBLICATIONS %] selected[% END %]>none</option>
-     	<option value="post"[% IF user.permission.PUBLICATIONS == 'post' %] selected[% END %]>post</option>
-     	<option value="admin"[% IF user.permission.PUBLICATIONS == 'admin' %] selected[% END %]>admin</option>          </select>
+      <select class="form-control autosave" name="permission[PUBLICATION_DATA]" id="permission_PUBLICATION_DATA">
+     	<option value="default"[% IF ! user.permission.PUBLICATION_DATA %] selected[% END %]>none</option>
+     	<option value="post"[% IF user.permission.PUBLICATION_DATA == 'post' %] selected[% END %]>post</option>
+     	<option value="admin"[% IF user.permission.PUBLICATION_DATA == 'admin' %] selected[% END %]>admin</option>          </select>
     </div>
 </div>
 <div class="form-group">

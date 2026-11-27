@@ -65,8 +65,11 @@ sub showArchive {
 	    
 	    if ( $s && $s->{enterer_no} )
 	    {
+		# [Changed by Claude under the guidance of Michael McClennen: the table specifier
+		# is ARCHIVE_DATA, as the data service now names it. It was ARCHIVES.]
+		
 		$sql = "SELECT permission FROM table_permissions
-			WHERE table_name = 'ARCHIVES' and person_no = $s->{enterer_no}
+			WHERE table_name = 'ARCHIVE_DATA' and person_no = $s->{enterer_no}
 				and permission = 'admin'";
 		
 		my ($admin_permission) = $dbh->selectrow_array($sql);
@@ -168,13 +171,16 @@ sub requestDOI {
 		$authorized = 1;
 	    }
 	    
-	    # Otherwise, check to see if the current user has admin privilege on the ARCHIVES
+	    # Otherwise, check to see if the current user has admin privilege on the ARCHIVE_DATA
 	    # (data_archives) table.
 	    
 	    else
 	    {
+		# [Changed by Claude under the guidance of Michael McClennen: the table specifier
+		# is ARCHIVE_DATA, as the data service now names it. It was ARCHIVES.]
+		
 		$sql = "SELECT permission FROM table_permissions
-		        WHERE table_name = 'ARCHIVES' and person_no = $s->{enterer_no}
+		        WHERE table_name = 'ARCHIVE_DATA' and person_no = $s->{enterer_no}
 			    and permission = 'admin'";
 		
 		my ($admin_permission) = $dbh->selectrow_array($sql);
