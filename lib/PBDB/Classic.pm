@@ -436,6 +436,18 @@ sub classic_request {
 	}
     }
     
+    # [Added by Claude under the guidance of Michael McClennen: an action that redirected
+    # the request returns no output, and that is not an error. Without this, an action
+    # had to generate its page anyway after redirecting, and the page was sent as the body
+    # of the redirect.]
+
+    elsif ( ! $action_output && Dancer::SharedData->response->status =~ /^30[1-8]$/ )
+    {
+	log_step($action, 'REDIRECT', $endtime, $starttime) if $CONFIG{LOG_REQUESTS};
+	profile_end_request($profile_out, 0) if $profile_out;
+	return '';
+    }
+
     elsif ( ! $action_output && ! $DB::OUT )
     {
 	log_step($action, 'NO OUTPUT', $endtime, $starttime) if $CONFIG{LOG_REQUESTS};
@@ -752,15 +764,28 @@ sub webapp {
 	return;
     }
     
-    if ( $app->requires_member && ! $s->isDBMember() )
+    # [Added by Claude under the guidance of Michael McClennen: if the configuration setting
+    # WEBAPP_TEST_COOKIE is set, a request whose cookie 'pbdb_webapp_test' has that value
+    # may load an app page that requires a login, without logging in. This is for the
+    # browser tests on a development machine. The page gets no data this way, since the
+    # API checks its own login. The setting must never be set on the main server.]
+
+    my $test_access = $CONFIG{WEBAPP_TEST_COOKIE} &&
+	(cookie('pbdb_webapp_test') // '') eq $CONFIG{WEBAPP_TEST_COOKIE};
+
+    # [Changed by Claude under the guidance of Michael McClennen: return after
+    # redirecting to the login page. The page was generated and sent anyway, as the body
+    # of the redirect.]
+
+    if ( $app->requires_member && ! $s->isDBMember() && ! $test_access )
     {
-	redirect "/login?app=$app_name&reason=login", 303;
+	return redirect "/login?app=$app_name&reason=login", 303;
     }
 
-    if ( $app->requires_login && ! $s->isLoggedIn() )
+    if ( $app->requires_login && ! $s->isLoggedIn() && ! $test_access )
     {
 	$app_name .= "/$file_name" if $file_name;
-	redirect "/login?app=$app_name&reason=login", 303;
+	return redirect "/login?app=$app_name&reason=login", 303;
     }
     
     my $output = $app->stdIncludes('app_page_top');
