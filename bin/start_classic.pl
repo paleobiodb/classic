@@ -43,6 +43,7 @@ $ENV{ANY_MOOSE} = 'Moose';
 my $config = LoadFile("$MAIN_DIR/config.yml") || die "Could not read $MAIN_DIR/config.yml: $!\n";
 
 my $ww = $config->{web_workers} || 5;
+my $lw = $config->{login_workers} || 3;
 my $rw = $config->{rest_workers} || 2;
 
 my $web_log = $config->{web_log} || 'classic_access.log';
@@ -124,11 +125,13 @@ print STDOUT "Passed.\n";
 $SIG{INT} = sub { &kill_classic('INT') };
 $SIG{QUIT} = sub { &kill_classic('QUIT') };
 $SIG{TERM} = sub { &kill_classic('TERM') };
+$SIG{HUP} = sub { &reload_classic };
 
 # If we get here, there is a good chance that everything is fine. So start all three sub-services.
 
 system("start_server --port 6000 --pid-file=classic_rest.pid -- starman --workers $rw $run_as --access-log=logs/$rest_log --preload-app bin/rest.psgi &");
 system("start_server --port 6001 --pid-file=classic_web.pid -- starman --workers $ww $run_as --access-log=logs/$web_log --preload-app bin/web.psgi &");
+system("start_server --port 6061 --pid-file=classic_login.pid -- starman --workers $lw $run_as --access-log=logs/$web_log --preload-app bin/web.psgi &");
 system("start_server --interval=10 --pid-file=taxa_cached.pid --log-file=logs/$taxa_log -- bin/taxa_cached.pl $run_as &");
 
 print STDOUT "Started all services.\n";
@@ -139,7 +142,7 @@ while ( 1 )
 }
 
 
-# The following subroutine will kill the three separate services started by this script.
+# The following subroutine will kill the four separate services started by this script.
 
 sub kill_classic {
 
@@ -147,24 +150,77 @@ sub kill_classic {
     
     my $rest_pid = `cat classic_rest.pid`;
     chomp $rest_pid;
-
+    
     my $web_pid = `cat classic_web.pid`;
     chomp $web_pid;
-
+    
+    my $login_pid = `cat classic_login.pid`;
+    chomp $login_pid;
+    
     my $cached_pid = `cat taxa_cached.pid`;
     chomp $cached_pid;
     
     print STDERR "Shutting down on receipt of signal $signame...\n";
 
-    print STDERR "Killing process $rest_pid\n";
-    kill('TERM', $rest_pid) if $rest_pid;
+    if ( $rest_pid )
+    {
+	print STDERR "Killing process $rest_pid\n";
+	kill('TERM', $rest_pid);
+    }
 
-    print STDERR "Killing process $web_pid\n";
-    kill('TERM', $web_pid) if $web_pid;
+    if ( $web_pid )
+    {
+	print STDERR "Killing process $web_pid\n";
+	kill('TERM', $web_pid);
+    }
 
-    print STDERR "Killing process $cached_pid\n";
-    kill('TERM', $cached_pid) if $cached_pid;
+    if ( $login_pid )
+    {
+	print STDERR "Killing process $login_pid\n";
+	kill('TERM', $login_pid);
+    }
 
+    if ( $cached_pid )
+    {
+	print STDERR "Killing process $cached_pid\n";
+	kill('TERM', $cached_pid);
+    }
+    
     exit;
+}
+
+
+# The following subroutine will reload the three networked services started by this script.
+
+sub reload_classic {
+
+    my $rest_pid = `cat classic_rest.pid`;
+    chomp $rest_pid;
+    
+    my $web_pid = `cat classic_web.pid`;
+    chomp $web_pid;
+    
+    my $login_pid = `cat classic_login.pid`;
+    chomp $login_pid;
+    
+    print STDERR "Restarting networked services on receipt of signal HUP...\n";
+    
+    if ( $rest_pid )
+    {
+	print STDERR "Restarting process $rest_pid\n";
+	kill('HUP', $rest_pid);
+    }
+    
+    if ( $web_pid )
+    {
+	print STDERR "Restarting process $web_pid\n";
+	kill('HUP', $web_pid);
+    }
+
+    if ( $login_pid )
+    {
+	print STDERR "Restarting process $login_pid\n";
+	kill('HUP', $login_pid);
+    }
 }
 
