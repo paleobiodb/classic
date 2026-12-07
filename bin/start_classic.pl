@@ -43,7 +43,7 @@ $ENV{ANY_MOOSE} = 'Moose';
 my $config = LoadFile("$MAIN_DIR/config.yml") || die "Could not read $MAIN_DIR/config.yml: $!\n";
 
 my $ww = $config->{web_workers} || 5;
-my $lw = $config->{login_workers} || 3;
+my $lw = $config->{login_workers} || 0;
 my $rw = $config->{rest_workers} || 2;
 
 my $web_log = $config->{web_log} || 'classic_access.log';
@@ -127,11 +127,13 @@ $SIG{QUIT} = sub { &kill_classic('QUIT') };
 $SIG{TERM} = sub { &kill_classic('TERM') };
 $SIG{HUP} = sub { &reload_classic };
 
-# If we get here, there is a good chance that everything is fine. So start all three sub-services.
+# If we get here, there is a good chance that everything is fine. So start all four
+# sub-services. But only start the port 6061 service if the 'login_workers' configuration
+# is not defined to be zero.
 
 system("start_server --port 6000 --pid-file=classic_rest.pid -- starman --workers $rw $run_as --access-log=logs/$rest_log --preload-app bin/rest.psgi &");
 system("start_server --port 6001 --pid-file=classic_web.pid -- starman --workers $ww $run_as --access-log=logs/$web_log --preload-app bin/web.psgi &");
-system("start_server --port 6061 --pid-file=classic_login.pid -- starman --workers $lw $run_as --access-log=logs/$web_log --preload-app bin/web.psgi &");
+system("start_server --port 6061 --pid-file=classic_login.pid -- starman --workers $lw $run_as --access-log=logs/$web_log --preload-app bin/web.psgi &") if $lw;
 system("start_server --interval=10 --pid-file=taxa_cached.pid --log-file=logs/$taxa_log -- bin/taxa_cached.pl $run_as &");
 
 print STDOUT "Started all services.\n";
@@ -174,7 +176,7 @@ sub kill_classic {
 	kill('TERM', $web_pid);
     }
 
-    if ( $login_pid )
+    if ( $login_pid && $lw )
     {
 	print STDERR "Killing process $login_pid\n";
 	kill('TERM', $login_pid);
@@ -217,7 +219,7 @@ sub reload_classic {
 	kill('HUP', $web_pid);
     }
 
-    if ( $login_pid )
+    if ( $login_pid && $lw )
     {
 	print STDERR "Restarting process $login_pid\n";
 	kill('HUP', $login_pid);
