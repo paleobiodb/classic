@@ -973,15 +973,21 @@ sub displaySearchRefs {
     
     my ($q, $s, $dbt, $hbo, $error) = @_;
     
-    # my $error = shift;
+    # [Changed by Claude under the guidance of Michael McClennen: references are searched
+    # for and selected in the refs app. An action that needs a reference calls this with a
+    # message, after queueing itself to be resumed, and the user is sent to select one.
+    # With 'type=classic', the app returns to Classic through 'selectReference' after the
+    # reference is selected, which resumes the queued action. Without a message,
+    # 'type=view' opens the app for searching and 'type=add' for adding a reference;
+    # anything else is a request to select one.]
     
-    my $output = $hbo->stdIncludes( $PAGE_TOP );
-    $output .= PBDB::Reference::displaySearchRefs($dbt,$q,$s,$hbo,$error);
-    $output .= $hbo->stdIncludes( $PAGE_BOTTOM );
+    return redirect '/app/refs?type=classic', 303 if $error;
     
-    $hbo->pageTitle('PBDB Reference Search');
+    my $type = $q->param('type') || '';
     
-    return $output;
+    return redirect '/app/refs', 303 if $type eq 'view';
+    return redirect '/app/refs#add', 303 if $type eq 'add';
+    return redirect '/app/refs?type=classic', 303;
 }
 
 sub selectReference {
@@ -1036,50 +1042,120 @@ sub editCurrentRef {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
+    # [Changed by Claude under the guidance of Michael McClennen: the current reference is
+    # edited in the refs app. If there is none, the app is opened for searching.]
+    
     my $reference_no = $s->get("reference_no");
     
-    if ( $reference_no ) 
-    {
-	$q->param("reference_no"=>$reference_no);
-	return displayReferenceForm($q, $s, $dbt, $hbo);
-    } 
-    
-    else 
-    {
-	$q->param("type"=>"edit");
-	
-        my $output = $hbo->stdIncludes( $PAGE_TOP );
-	$output .= PBDB::Reference::displaySearchRefs($dbt,$q,$s,$hbo,"<center>Please choose a reference first</center>" );
-        $output .= $hbo->stdIncludes( $PAGE_BOTTOM );
-	
-	$hbo->pageTitle('PBDB Bibliographic Reference Search');
-	
-	return $output;
-    }
+    return redirect "/app/refs#edit=$reference_no", 303 if $reference_no;
+    return redirect '/app/refs', 303;
 }
 
 sub displayRefResults {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $type = $q->param('type');
+    my $type = $q->param('type') || '';
     my $reference_no = $q->numeric_param('reference_no');
     
-    # if ( $type eq 'select' && $reference_no && $reference_no > 0 )
-    # {
-    # 	$s->setReferenceNo($reference_no);
-    # 	PBDB::menu($q, $s, $dbt, $hbo);
-    # }
+    # [Changed by Claude under the guidance of Michael McClennen: references are
+    # displayed, edited, added, searched for, and selected in the refs app, so these
+    # requests are redirected to it. A request to select a reference that matches a single
+    # reference has already been handled by classic_request. A search is passed to the
+    # app with the hash fragment '#search:', and a request to select a reference with
+    # 'type=classic' so that the app returns here afterwards.]
     
-    logRequest($s,$q);
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reference::displayRefResults($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    if ( $reference_no && $reference_no > 0 && $type ne 'select' )
+    {
+	return redirect "/app/refs#edit=$reference_no", 303 if $type eq 'edit';
+	return redirect "/app/refs#display=$reference_no", 303;
+    }
     
-    $hbo->pageTitle('PBDB Bibliographic Reference Results');
+    elsif ( $type eq 'add' )
+    {
+	return redirect '/app/refs#add', 303;
+    }
     
-    return $output;
+    my $url = $type eq 'select' ? '/app/refs?type=classic' : '/app/refs';
+    my $search = ref_search_args($q);
+    
+    $url .= "#search:$search" if $search;
+    
+    # The URL is made absolute, because Dancer unescapes a relative one, which would
+    # break the search parameters.
+    
+    return redirect request->uri_base . $url, 303;
 }
+
+
+# ref_search_args ( q )
+# 
+# Return the parameters of a Classic reference search as the parameters of the hash
+# fragment '#search:' in the refs app, or the empty string if there are none. The author
+# name patterns and the year relations are expressed with wildcards and year ranges.
+# [Added by Claude under the guidance of Michael McClennen]
+
+sub ref_search_args {
+    
+    my ($q) = @_;
+    
+    my @args;
+    
+    if ( my $name = $q->param('name') || $q->param('author') )
+    {
+	my $pattern = $q->param('name_pattern') || '';
+	
+	$name = $pattern =~ /begins/i ? "$name%"
+	      : $pattern =~ /ends/i ? "%$name"
+	      : $pattern =~ /includes/i ? "%$name%"
+				      : $name;
+	
+	push @args, [ author => $name ];
+    }
+    
+    if ( my $year = $q->param('year') )
+    {
+	my $relation = $q->param('year_relation') || '';
+	
+	if ( $year =~ /^\d{4}$/ && $relation =~ /after/i )
+	{
+	    $year = ($year + 1) . '-';
+	}
+	
+	elsif ( $year =~ /^\d{4}$/ && $relation =~ /before/i )
+	{
+	    $year = '-' . ($year - 1);
+	}
+	
+	push @args, [ pubyr => $year ];
+    }
+    
+    push @args, [ reftitle => $q->param('reftitle') ] if $q->param('reftitle');
+    push @args, [ pubtitle => $q->param('pubtitle') ] if $q->param('pubtitle');
+    
+    # Names of people are given as 'Last, F.', and the API expects 'F. Last'.
+    
+    foreach my $p ( [ 'authorizer_reversed', 'authorizer' ], [ 'enterer_reversed', 'enterer' ] )
+    {
+	if ( my $person = $q->param($p->[0]) )
+	{
+	    $person = "$2 $1" if $person =~ /^\s*(.+?)\s*,\s*(.+?)\s*$/;
+	    push @args, [ $p->[1] => $person ];
+	}
+    }
+    
+    my %ORDER = ( author => 'author', year => 'pubyr', publication => 'pubtitle',
+		  'entry date' => 'created' );
+    
+    if ( my $order = $ORDER{$q->param('refsortby') || ''} )
+    {
+	$order .= ($q->param('refsortorder') || '') =~ /desc/i ? '.desc' : '.asc';
+	push @args, [ order => $order ];
+    }
+    
+    return join('&', map { $_->[0] . '=' . uri_escape_utf8($_->[1]) } @args);
+}
+
 
 # sub getReferencesXML {
     
@@ -1108,47 +1184,41 @@ sub displayReferenceForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    if (!$s->isDBMember()) {
-	# [Changed by Claude under the guidance of Michael McClennen: return after
-	# redirecting. The page was generated anyway, and sent as the redirect body.]
-	return redirect '/login?reason=login', 303;
-	# login( "Please log in first.");
-	# return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: references are edited
+    # and added in the refs app, which asks the user to log in if necessary.]
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::ReferenceEntry::displayReferenceForm($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    my $reference_no = $q->numeric_param('reference_no');
     
-    $hbo->pageTitleDefault('PBDB Enter Bibliographic Reference');
-    
-    return $output;
+    return redirect "/app/refs#edit=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs#add', 303;
 }
 
 sub displayReference {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reference::displayReference($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    # [Changed by Claude under the guidance of Michael McClennen: references are displayed
+    # in the refs app.]
     
-    $hbo->pageTitle('PBDB Bibliographic Reference');
+    my $reference_no = $q->numeric_param('reference_no');
     
-    return $output;
+    return redirect "/app/refs#display=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs', 303;
 }
 
 sub processReferenceForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::ReferenceEntry::processReferenceForm($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    # [Changed by Claude under the guidance of Michael McClennen: the reference form is no
+    # longer shown, since references are edited in the refs app. A form submitted from a
+    # page loaded before that change is not saved; the reference is displayed in the app
+    # instead.]
     
-    $hbo->pageTitle('PBDB Bibliographic Reference Saved');
+    my $reference_no = $q->numeric_param('reference_no');
     
-    return $output;
+    return redirect "/app/refs#display=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs', 303;
 }
 
 
