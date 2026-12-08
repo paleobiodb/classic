@@ -179,8 +179,14 @@ function AutoCompleteObject ( search_box_id, req_type, link_handler )
 	
 	// Otherwise, we need to make a data service call.
 	
-	var htmlRequest = data_url + data_service + '/combined/auto.json?show=countries&name=' + search_value + request_type;
-	$.getJSON(encodeURI(htmlRequest)).then(
+	// [Changed by Claude under the guidance of Michael McClennen: the search
+	// text is encoded with encodeURIComponent. encodeURI left '&', '=', '#' and
+	// '+' as they were, so text containing them (for example a pasted URL) gave
+	// the API extra parameters or an empty name, and the request was rejected.]
+
+	var htmlRequest = data_url + data_service + '/combined/auto.json?show=countries&name=' +
+	    encodeURIComponent(search_value) + request_type;
+	$.getJSON(htmlRequest).then(
 	    function(json) { // on success
 		display_results(dropdown_box, search_value, json);
 		data_cache[search_value] = json;
@@ -226,7 +232,10 @@ function AutoCompleteObject ( search_box_id, req_type, link_handler )
 		htmlResult += "<div class='suggestion' data-nam='" + d.nam + "' data-oid='" + d.oid + "' data-rtype='int'>";
 		if ( link_classic ) {
 		    linkCount++;
-		    itemLink = '/classic/displayTimescale?interval=' + encodeURI(d.nam);
+		    // [Changed by Claude under the guidance of Michael McClennen:
+		    // encodeURIComponent, so that a name containing '&' or '#' is
+		    // passed whole.]
+		    itemLink = '/classic/displayTimescale?interval=' + encodeURIComponent(d.nam);
 		    htmlResult += '<a href="' + itemLink + '">';
 		}
 		htmlResult += "<p class='tt-suggestion'>" + d.nam + " <small class=taxaRank>" + Math.round(d.eag) + "-" + Math.round(d.lag) + " ma</small></p>";
@@ -238,7 +247,10 @@ function AutoCompleteObject ( search_box_id, req_type, link_handler )
 		htmlResult += "<div class='suggestion' data-nam='" + d.nam + "' data-rtype='str'>";
 		if ( link_classic ) { 
 		    linkCount++;
-		    itemLink = '/classic/displaySearchStrataResults?group_formation_member=' + encodeURI(d.nam);
+		    // [Changed by Claude under the guidance of Michael McClennen:
+		    // encodeURIComponent, so that a name containing '&' or '#' is
+		    // passed whole.]
+		    itemLink = '/classic/displaySearchStrataResults?group_formation_member=' + encodeURIComponent(d.nam);
 		    htmlResult += '<a href="' + itemLink + '">';
 		}
 				htmlResult += "<p class='tt-suggestion'>" + d.nam + " " + (stratRankMap[d.rnk]||d.rnk) + " <small class=taxaRank>in " + 
