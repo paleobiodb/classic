@@ -197,16 +197,8 @@ function checkForm ( ) {
         </tr>
       </div>
 
-      <div show="type=occurrence_table">
-        <tr>
-          <td nowrap>Sort order for taxa: <select name="taxa_order"><option>as entered</option><option>alphabetical</option></select></td>
-          <td nowrap style="padding-left: 2em;">
-            Number of records per page: <input name=limit size=10 value=30 class="small">
-          </td>
-        </tr>
-      </div>
-      <div hide="type=occurrence_table">
-      <div hide="type=most_common">
+      <!-- [Changed by Claude under the guidance of Michael McClennen: the search types
+           'most_common' and 'occurrence_table' are removed, with their options.] -->
       <div show="action=displayCollResults">
         <tr valign=top>
           <td nowrap>Sort by:
@@ -224,8 +216,6 @@ function checkForm ( ) {
           </td>
         </tr>
       </div>
-      </div>
-      </div>
 
       <div show="action=displaySearchSectionResults">
         <tr>
@@ -239,22 +229,6 @@ function checkForm ( ) {
         </tr>
       </div>
 
-      <div show="type=most_common">
-        <tr>
-          <td nowrap>Taxonomic rank:
-            <select name="rank" class="small">
-              <option>class</option>
-              <option>order</option>
-              <option>family</option>
-              <option selected>genus</option>
-              <option>species</option>
-            </select>
-          </td>
-          <td nowrap style="padding-left: 2em;">
-            Number of taxa to list: <input name="rows" size="10" value="30" class="small">
-          </td>
-        </tr>
-      </div>
     </table>
 
   </div>

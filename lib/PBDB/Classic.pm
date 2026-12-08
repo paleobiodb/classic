@@ -1466,6 +1466,15 @@ sub displaySearchColls {
     
     my ($q, $s, $dbt, $hbo, $error) = @_;
     
+    # [Added by Claude under the guidance of Michael McClennen: a request for a single
+    # collection, or with a type and no other parameters, is redirected to the collections
+    # app (see coll_app_url below). Internal calls with an error message are not.]
+    
+    if ( ! $error && ( my $url = coll_app_url($q) ) )
+    {
+	return redirect $url, 303;
+    }
+    
     # Get the type, passed or on queue
     
     my $type = $q->param("type");
@@ -1480,7 +1489,10 @@ sub displaySearchColls {
     
     my $reference_no = $s->get("reference_no");
     
-    if ( ! $reference_no && $type !~ /^(?:basic|analyze_abundance|view|edit|reclassify_occurrence|count_occurrences|most_common)$/)
+    # [Changed by Claude under the guidance of Michael McClennen: the types
+    # 'count_occurrences' and 'most_common' are removed.]
+    
+    if ( ! $reference_no && $type !~ /^(?:basic|analyze_abundance|view|edit|reclassify_occurrence)$/)
     {
 	# Come back here... requeue our option
 	$s->enqueue_action("displaySearchColls", "type=$type");
@@ -1507,11 +1519,8 @@ sub displaySearchColls {
 |;
     }
     
-    elsif ($type eq 'occurrence_table')
-    {
-	$vars{'reference_no'} = $reference_no;
-	$vars{'limit'} = 20;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: the type
+    # 'occurrence_table' is removed.]
     
    # If there are errors, put them together into an HTML list.
     
@@ -1554,6 +1563,14 @@ sub basicCollectionSearch	{
     
     my ($q, $s, $dbt, $hbo) = @_;
     
+    # [Added by Claude under the guidance of Michael McClennen: a collection given by
+    # number is displayed in the collections app.]
+    
+    my $collection_no = $q->numeric_param('collection_no');
+    
+    return redirect "/app/collections#display=$collection_no", 303
+	if $collection_no && $collection_no > 0;
+    
     my $output = $hbo->stdIncludes($PAGE_TOP);
     $output .= PBDB::Collection::basicCollectionSearch($dbt,$q,$s,$hbo);
     $output .= $hbo->stdIncludes($PAGE_BOTTOM);
@@ -1564,12 +1581,73 @@ sub basicCollectionSearch	{
 }
 
 
+# coll_app_url ( q )
+# 
+# Return the URL in the collections app that corresponds to a request to
+# displaySearchColls or displayCollResults, or nothing if the request should be handled
+# here. A request is redirected if it selects a single collection by number, or if it has
+# a 'type' and no other parameters. The 'type' chooses the app's mode: displaying,
+# editing a collection, editing its occurrences, or adding a collection. The types that
+# produce reports, such as 'analyze_abundance', have no counterpart in the app. The
+# action name ('a' or 'action'), the route parameter 'path_action', and empty parameters
+# are ignored.
+# [Added by Claude under the guidance of Michael McClennen]
+
+my %COLL_APP_MODE = ( '' => 'display', view => 'display', basic => 'display',
+		      edit => 'edit', add => 'add',
+		      edit_occurrence => 'occs', occurrence_list => 'occs',
+		      reid => 'occs', reclassify_occurrence => 'occs' );
+
+sub coll_app_url {
+    
+    my ($q) = @_;
+    
+    my %params = $q->Vars;
+    my $type = $params{type} // '';
+    my $mode = $COLL_APP_MODE{$type};
+    
+    # The links in Classic's result list give 'a=basicCollectionSearch' with the type of
+    # the search, and are always for displaying the collection.
+    
+    $mode = 'display' if ($params{a} // '') eq 'basicCollectionSearch';
+    
+    return unless $mode;
+    
+    my ($collection_no) = ($params{collection_no} // '') =~ /^\s*(\d+)\s*$/;
+    
+    if ( $collection_no && $collection_no > 0 )
+    {
+	$mode = 'display' if $mode eq 'add';
+	return "/app/collections#$mode=$collection_no";
+    }
+    
+    my @other = grep { ! /^(?:a|action|type|path_action)$/ &&
+			   defined $params{$_} && $params{$_} ne '' } keys %params;
+    
+    return if @other || $type eq '';
+    
+    return $mode eq 'display' ? "/app/collections" : "/app/collections#$mode";
+}
+
+
+
 # User submits completed collection search form
 # System displays matching collection results
 # Called during collections search, and by displayReIDForm() routine.
 sub displayCollResults {
     
     my ($q, $s, $dbt, $hbo, $dataRows) = @_;
+    
+    # [Added by Claude under the guidance of Michael McClennen: a request for a single
+    # collection, or with a type and no other parameters, is redirected to the collections
+    # app (see coll_app_url below). The links in the result list below go to this action
+    # with 'a=basicCollectionSearch' and a collection number. Internal calls that pass in
+    # result rows are not redirected.]
+    
+    if ( ! $dataRows && ( my $url = coll_app_url($q) ) )
+    {
+	return redirect $url, 303;
+    }
     
     my $output = '';
     
@@ -1610,7 +1688,10 @@ sub displayCollResults {
     
     else
     {
-	if ($q->param("type") =~ /occurrence_table|occurrence_list|count_occurrences|most_common/ ||
+	# [Changed by Claude under the guidance of Michael McClennen: the types
+	# 'count_occurrences', 'most_common', and 'occurrence_table' are removed.]
+	
+	if ($q->param("type") =~ /occurrence_list/ ||
             $q->param('taxon_name') && ($q->param('type') eq "reid" ||
                                         $q->param('type') eq "reclassify_occurrence")) {
             # We're passing the collection_nos directly to the functions, so pass all of them                                            
@@ -1632,6 +1713,9 @@ sub displayCollResults {
     
     my $exec_url = ($type =~ /view/) ? "" : $WRITE_URL;
     
+    # [Changed by Claude under the guidance of Michael McClennen: the type 'most_common'
+    # is removed.]
+    
     my $action = ($type eq "add") ? "displayCollectionDetails"
 	       : ($type eq "edit") ? "displayCollectionForm"
 	       : ($type eq "view") ? "displayCollectionDetails"
@@ -1640,7 +1724,6 @@ sub displayCollResults {
 #              : ($type eq "analyze_abundance") ? "rarefyAbundances"
 	       : ($type eq "reid") ? "displayOccsForReID"
 	       : ($type eq "reclassify_occurrence") ?  "startDisplayOccurrenceReclassify"
-	       : ($type eq "most_common") ? "displayMostCommonTaxa"
 	       : "displayCollectionDetails";
 
 	# GET COLLECTIONS
@@ -1648,7 +1731,7 @@ sub displayCollResults {
 	# which function to use depends on whether the user is adding a collection
     my $sql;
     
-    my ($errors,$warnings,$occRows) = ([],[],[]);
+    my ($errors,$warnings) = ([],[]);
     
     if ( $q->param('type') eq "add" )
     {
@@ -1693,16 +1776,6 @@ sub displayCollResults {
 	    $options{'taxon_list'} = \@in_list if (@in_list);
 	}
 	
-	if ($type eq "count_occurrences")
-	{
-	    $options{'count_occurrences'} = 1;
-	}
-	
-	if ($type eq "most_common")
-	{
-	    $options{'include_old_ids'} = 0;
-	}
-	
 	if ( $options{view} =~ /standard/ )
 	{
 	    $options{sortby} ||= 'collection_no';
@@ -1711,7 +1784,7 @@ sub displayCollResults {
 	
 	$options{'calling_script'} = "displayCollResults";
 	
-	($dataRows,$ofRows,$errors,$occRows) = 
+	($dataRows,$ofRows,$errors) = 
 	    PBDB::Collection::getCollections($dbt, $s, \%options, $fields);
 	
 	if ( ref $errors eq 'ARRAY' && @$errors )
@@ -1730,23 +1803,11 @@ sub displayCollResults {
     
     my $displayRows = scalar(@dataRows);	# get number of rows to display
     
-    if ( $type eq 'occurrence_table' && @dataRows)
-    {
-	my @colls = map {$_->{collection_no}} @dataRows;
-	return displayOccurrenceTable($q, $s, $dbt, $hbo, \@colls);
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: the types
+    # 'count_occurrences', 'most_common', and 'occurrence_table' are removed. The routines
+    # that displayed their results no longer existed, so they gave a 500 error.]
     
-    elsif ( $type eq 'count_occurrences' && @dataRows)
-    {
-	return PBDB::Collection::countOccurrences($dbt,$hbo,\@dataRows,$occRows);
-    }
-    
-    elsif ( $type eq 'most_common' && @dataRows)
-    {
-	return displayMostCommonTaxa(\@dataRows);
-    }
-    
-    elsif ( $displayRows > 1  || ($displayRows == 1 && $type eq "add"))
+    if ( $displayRows > 1  || ($displayRows == 1 && $type eq "add"))
     {
 	# go right to the chase with ReIDs if a taxon_rank was specified
 	if ($q->param('taxon_name') && ($q->param('type') eq "reid" ||
@@ -3039,24 +3100,13 @@ sub searchOccurrenceMisspellingForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    if (!$s->isDBMember()) {
-        # have to be logged in
-        # $s->enqueue_action("searchOccurrenceMisspellingForm" );
-	# [Changed by Claude under the guidance of Michael McClennen: return after
-	# redirecting. The page was generated anyway, and sent as the redirect body.]
-	return redirect '/login?reason=login', 303;
-        # login( "Please log in first." );
-        # return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::TypoChecker::searchOccurrenceMisspellingForm ($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
-    
-    $hbo->pageTitle('PBDB Misspelling Search');
-
-    return $output;
+    return redirect occs_app_url($q), 303;
 }
+
 
 sub occurrenceMisspellingForm {
     
@@ -3090,16 +3140,17 @@ sub submitOccurrenceMisspelling {
 ##############
 ## Reclassify stuff
 
-sub startStartReclassifyOccurrences	{
+sub startStartReclassifyOccurrences {
     
     my ($q, $s, $dbt, $hbo) = @_;
-
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reclassify::startReclassifyOccurrences($q, $s, $dbt, $hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
-
-    return $output;
+    
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
+    
+    return redirect occs_app_url($q), 303;
 }
+
 
 sub startDisplayOccurrenceReclassify	{
     
@@ -3692,41 +3743,28 @@ sub displayReIDCollsAndOccsSearchForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    # Have to be logged in
-    if (!$s->isDBMember()) {
-	# [Changed by Claude under the guidance of Michael McClennen: return after
-	# redirecting. The page was generated anyway, and sent as the redirect body.]
-	return redirect '/login?reason=login', 303;
-	# login( "Please log in first.",'displayReIDCollsAndOccsSearchForm');
-	# return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
     
-    # Have to have a reference #
-    my $reference_no = $s->get("reference_no");
-    if ( ! $reference_no ) {
-	$s->enqueue_action('displayReIDCollsAndOccsSearchForm');
-	$q->param('type' => 'select');
-	return displaySearchRefs($q, $s, $dbt, $hbo, "<center>Please choose a reference first</center>" );
-    }	
-    
-    my %vars = $q->Vars();
-    $vars{'enterer_me'} = $s->get('enterer_reversed');
-    $vars{'submit'} = "Search for reidentifications";
-    $vars{'page_title'} = "Reidentifications search form";
-    $vars{'action'} = "displayCollResults";
-    $vars{'type'} = "reid";
+    return redirect occs_app_url($q), 303;
+}
 
-    # Spit out the HTML
+
+# occs_app_url ( q )
+# 
+# Return the URL of the occurrence mode of the collections app: for the collection given
+# by 'collection_no' if it is a single number, otherwise for searching for collections.
+# [Added by Claude under the guidance of Michael McClennen]
+
+sub occs_app_url {
     
-    my $output = $hbo->stdIncludes( $PAGE_TOP );
-    $output .= PBDB::PBDBUtil::printIntervalsJava($dbt,1);
-    $output .= PBDB::Person::makeAuthEntJavascript($dbt);
-    $output .= $hbo->populateHTML('search_occurrences_form',\%vars);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    my ($q) = @_;
     
-    $hbo->pageTitle('PBDB Reidentifications Search');
+    my ($collection_no) = ($q->param('collection_no') // '') =~ /^\s*(\d+)\s*$/;
     
-    return $output;
+    return $collection_no && $collection_no > 0 ? "/app/collections#occs=$collection_no"
+						: "/app/collections#occs";
 }
 
 

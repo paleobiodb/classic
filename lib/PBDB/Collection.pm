@@ -84,8 +84,10 @@ sub getCollections {
 	$options{$options{'field_name'}} = $options{'field_includes'};
     }
     
-    # the next two are mutually exclusive
-    if ($options{'count_occurrences'} || $options{'sortby'} eq 'occurrences')	{
+    # [Changed by Claude under the guidance of Michael McClennen: the option
+    # 'count_occurrences' is removed. Only the search type 'count_occurrences' set it, and
+    # the routine that displayed its results no longer existed.]
+    if ($options{'sortby'} eq 'occurrences')	{
         push @from, "taxon_no,count(*) AS c";
         push @tables, "occurrences o";
         push @where, "o.$COLLECTION_NO=c.$COLLECTION_NO";
@@ -1066,10 +1068,10 @@ IS NULL))";
 	return ([], 0, \@errors);
     }
     
-    if ($options{'count_occurrences'})	{
-        push @groupby,"taxon_no";
+    # [Changed by Claude under the guidance of Michael McClennen: the option
+    # 'count_occurrences', which grouped by taxon here, is removed.]
     # Cover all our bases
-    } elsif (scalar(@left_joins) || scalar(@tables) > 1 || $options{'taxon_list'} || $options{'taxon_name'}) {
+    if (scalar(@left_joins) || scalar(@tables) > 1 || $options{'taxon_list'} || $options{'taxon_name'}) {
         push @groupby,"c.$COLLECTION_NO";
     }
 
@@ -1142,11 +1144,9 @@ IS NULL))";
             $row->{genera} = $genera{$row->{$COLLECTION_NO}};
         }
     }
-    if ($options{'count_occurrences'})	{
-        return (\@dataRows,$totalRows,\@errors,\@results);
-    } else	{
-        return (\@dataRows,$totalRows,\@errors);
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: the list of occurrences
+    # for the option 'count_occurrences', which is removed, is no longer returned.]
+    return (\@dataRows,$totalRows,\@errors);
 }
 
 

@@ -555,7 +555,10 @@ sub processCollectionForm {
             }
             $links .= "<li>" . makeAnchor("displayOccurrenceAddEdit", "collection_no=$collection_no", "Edit taxonomic list") . "- </li>";
             $links .= "<li>" . makeAnchor("displayOccurrenceListForm", "collection_no=$collection_no", "Paste in taxonomic list") . "- </li>";
-            $links .= "<li>" . makeAnchor("displayCollResults", "type=occurrence_table&reference_no=$coll->{reference_no}", "Edit occurrence table for collections from the same reference") . "- </li>";
+            # [Changed by Claude under the guidance of Michael McClennen: the occurrences
+            # are edited in the collections app. The link went to the occurrence table for
+            # the collections from the same reference, whose routine no longer existed.]
+            $links .= "<li>" . makeAnchor("app/collections", "#occs=$collection_no", "Edit occurrences in the collections app") . "- </li>";
             if ( $s->get('role') =~ /authorizer|student|technician/ )	{
                 $links .= "<li>" . makeAnchor("displayOccsForReID", "collection_no=$collection_no", "Reidentify taxa") . "- </li>";
             }
