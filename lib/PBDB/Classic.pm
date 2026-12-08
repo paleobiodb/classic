@@ -565,7 +565,9 @@ sub displayPreferencesPage {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login( "Please log in first.");
         # return;
     }
@@ -584,7 +586,9 @@ sub setPreferences {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login( "Please log in first.");
         # return;
     }
@@ -996,7 +1000,9 @@ sub enterReferenceData {
     
     unless ( $s->isLoggedIn() )
     {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
     }
     
     unless ( $s->isDBMember() )
@@ -1103,7 +1109,9 @@ sub displayReferenceForm {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -1354,7 +1362,9 @@ sub displaySearchCollsForAdd	{
     
 
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -2077,7 +2087,9 @@ sub displayCollectionForm {
     
     # Have to be logged in
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login("Please log in first.");
         # return;
     }
@@ -2096,7 +2108,9 @@ sub processCollectionForm {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login("Please log in first.");
         # return;
     }
@@ -2773,7 +2787,9 @@ sub reviewOpinionsForm	{
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -2792,7 +2808,9 @@ sub reviewOpinions	{
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -2954,7 +2972,9 @@ sub searchOccurrenceMisspellingForm {
     if (!$s->isDBMember()) {
         # have to be logged in
         # $s->enqueue_action("searchOccurrenceMisspellingForm" );
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login( "Please log in first." );
         # return;
     }
@@ -3114,8 +3134,9 @@ sub basicTaxonInfo	{
     
     if ( $result =~ /^\d+$/ )
     {
-	redirect "/classic/basicTaxonInfo?rdr=1&taxon_no=$result", 303;
-	return $result;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The taxon number was sent as the body of the redirect, in a page.]
+	return redirect "/classic/basicTaxonInfo?rdr=1&taxon_no=$result", 303;
     }
     
     else
@@ -3603,7 +3624,9 @@ sub displayReIDCollsAndOccsSearchForm {
     
     # Have to be logged in
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.",'displayReIDCollsAndOccsSearchForm');
 	# return;
     }
