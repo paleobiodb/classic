@@ -1594,11 +1594,13 @@ sub basicCollectionSearch	{
 # here. A request is redirected if it selects a single collection by number, or if it has
 # a 'type' and no other parameters. The 'type' chooses the app's mode: displaying,
 # editing a collection, editing its occurrences, or adding a collection. The types that
-# produce reports, such as 'analyze_abundance', have no counterpart in the app. The
-# action name ('a' or 'action'), the route parameter 'path_action', and empty parameters
-# are ignored. A search for displaying or editing is redirected to the app's '#search:'
-# if the app can do it (see coll_search_args below). That URL is made absolute, because
-# Dancer unescapes a relative one, which would break the search parameters.
+# produce reports, such as 'analyze_abundance', have no counterpart in the app. Only the
+# search parameters that Classic's forms and links generate are counted (see
+# coll_search_params below). Others, such as 'goodrequest' which gets a request through
+# nginx's checks for scraping, are ignored. A search for displaying or editing is
+# redirected to the app's '#search:' if the app can do it (see coll_search_args below).
+# That URL is made absolute, because Dancer unescapes a relative one, which would break
+# the search parameters.
 # [Added by Claude under the guidance of Michael McClennen]
 
 my %COLL_APP_MODE = ( '' => 'display', view => 'display', basic => 'display',
@@ -1629,10 +1631,7 @@ sub coll_app_url {
 	return "/app/collections#$mode=$collection_no";
     }
     
-    my @other = grep { ! /^(?:a|action|type|path_action)$/ &&
-			   defined $params{$_} && $params{$_} ne '' } keys %params;
-    
-    if ( @other )
+    if ( coll_search_params(\%params) )
     {
 	return unless $mode eq 'display' || $mode eq 'edit';
 	
@@ -1654,19 +1653,44 @@ sub coll_app_url {
 # Return the parameters of a Classic collection search, given as a hash, as the
 # parameters of the hash fragment '#search:' in the collections app. Nothing is returned
 # if there are no search parameters, or if any of them has no counterpart in the app, so
-# that the search is done here. The parameters of the search form, of
+# that the search is done here. Parameters other than the ones that Classic's forms and
+# links generate are ignored. The parameters of the search form, of
 # basicCollectionSearch, and of the links that Classic makes to displayCollResults are
 # translated. Classic takes a single number given as a collection name to be a number,
 # a name or a collection date; the app takes it to be a collection number. A sort order
 # that the app does not have is dropped.
 # [Added by Claude under the guidance of Michael McClennen]
 
-# The parameter 'is_real_user' is now called 'real_user', but older links have the old
-# name.
+# The search parameters that Classic's forms and links generate: the ones that are
+# translated, and the ones that the app has nothing for. Any other parameter is ignored.
 
-my %COLL_SEARCH_IGNORE = map { $_ => 1 } qw(a action type path_action basic use_primary
-					     view wild limit real_user is_real_user
-					     last_collection);
+my %COLL_SEARCH_TRANSLATED = map { $_ => 1 }
+    qw(collection_list collection_names collection_name quick_search reference_no
+       taxon_name country continent _continent state county
+       max_interval min_interval eml_max_interval eml_min_interval timerule
+       max_interval_no min_interval_no
+       group_formation_member geological_group formation member environment lithologies
+       person_reversed authorizer_reversed enterer_reversed modifier_reversed person_type
+       field_name field_includes research_group sortby sortorder);
+
+my %COLL_SEARCH_UNSUPPORTED = map { $_ => 1 }
+    qw(collection_no taxon_no taxon_list uses_timescale lithification specimen_count
+       occurrences_authorizer_no);
+
+
+# coll_search_params ( params )
+# 
+# Return the names of the search parameters in the given hash that have a value, whether
+# or not the app can do the same search.
+
+sub coll_search_params {
+    
+    my ($params) = @_;
+    
+    return grep { defined $params->{$_} && $params->{$_} ne '' &&
+		  ( $COLL_SEARCH_TRANSLATED{$_} || $COLL_SEARCH_UNSUPPORTED{$_} ) }
+	keys %$params;
+}
 
 my %COLL_SEARCH_TIMERULE = ( contained => 'contain', contain => 'contain',
 			     major => 'major', defined => 'defined' );
@@ -1688,9 +1712,15 @@ sub coll_search_args {
     
     my ($params) = @_;
     
-    my %p = map { $_ => $params->{$_} }
-	grep { defined $params->{$_} && $params->{$_} ne '' && ! $COLL_SEARCH_IGNORE{$_} }
-	    keys %$params;
+    # A search parameter that is not translated keeps the search here.
+    
+    my %p;
+    
+    foreach my $field ( coll_search_params($params) )
+    {
+	return unless $COLL_SEARCH_TRANSLATED{$field};
+	$p{$field} = $params->{$field};
+    }
     
     my @args;
     
@@ -1750,7 +1780,9 @@ sub coll_search_args {
     push @args, [ county => delete $p{county} ] if defined $p{county};
     
     # The time interval names may have a prefix such as 'Early' from a separate menu. The
-    # app takes ages only as whole numbers.
+    # app takes ages only as whole numbers. An interval may also be given by number, as
+    # 'max_interval_no' or 'min_interval_no', which is used only if there is no name, as
+    # Classic does. The app takes it as an identifier such as 'int:25'.
     
     my $eml_max = delete $p{eml_max_interval};
     my $eml_min = delete $p{eml_min_interval};
@@ -1758,11 +1790,28 @@ sub coll_search_args {
     
     foreach my $i ( [ 'max_interval', $eml_max, 'early' ], [ 'min_interval', $eml_min, 'late' ] )
     {
-	my $interval = delete $p{$i->[0]} // next;
+	my $interval = delete $p{$i->[0]};
+	my $interval_no = delete $p{"$i->[0]_no"};
 	
-	return if $interval =~ /^[\d.]+$/ && $interval !~ /^\d+$/;
+	if ( defined $interval )
+	{
+	    return if $interval =~ /^[\d.]+$/ && $interval !~ /^\d+$/;
+	    
+	    $interval = "$i->[1] $interval" if $i->[1] && $interval !~ /^\d+$/;
+	}
 	
-	$interval = "$i->[1] $interval" if $i->[1] && $interval !~ /^\d+$/;
+	elsif ( defined $interval_no )
+	{
+	    return unless $interval_no =~ /^\d+$/ && $interval_no > 0;
+	    
+	    $interval = "int:$interval_no";
+	}
+	
+	else
+	{
+	    next;
+	}
+	
 	push @args, [ $i->[2] => $interval ];
 	
 	if ( $timerule )
@@ -1772,23 +1821,28 @@ sub coll_search_args {
 	}
     }
     
-    # The app has a single field for a stratum of any rank. A stratum of a particular rank
-    # is given with the abbreviation of the rank, which the API accepts. Only one stratum
-    # can be given, and the values NULL_OR_EMPTY and NOT_NULL_OR_EMPTY have no
+    # The app has a single field for strata, which takes a list of names. A stratum of a
+    # particular rank is given with the abbreviation of the rank. The API requires a
+    # collection to match the names of each rank given, as Classic does, so a group and a
+    # formation together select that formation in that group. A name containing a comma
+    # cannot be given, and the values NULL_OR_EMPTY and NOT_NULL_OR_EMPTY have no
     # counterpart.
+    # [Changed by Claude under the guidance of Michael McClennen: names of several ranks
+    # are given as a list. Only one could be given before.]
     
-    my @strata = grep { defined $p{$_} } 'group_formation_member', keys %COLL_SEARCH_STRAT;
+    my @strata;
     
-    if ( @strata )
+    foreach my $field ( 'group_formation_member', 'geological_group', 'formation', 'member' )
     {
-	my $stratum = delete $p{$strata[0]};
+	my $stratum = delete $p{$field} // next;
 	
-	return if @strata > 1 || grep { $_->[0] eq 'strat' } @args;
-	return if $stratum =~ /NULL_OR_EMPTY/;
+	return if $stratum =~ /NULL_OR_EMPTY|,/ || grep { $_->[0] eq 'strat' } @args;
 	
-	$stratum .= " $COLL_SEARCH_STRAT{$strata[0]}" if $COLL_SEARCH_STRAT{$strata[0]};
-	push @args, [ strat => $stratum ];
+	$stratum .= " $COLL_SEARCH_STRAT{$field}" if $COLL_SEARCH_STRAT{$field};
+	push @strata, $stratum;
     }
+    
+    push @args, [ strat => join(',', @strata) ] if @strata;
     
     # The broad paleoenvironments that Classic recognizes, in the order in which it checks
     # for them, are paleoenvironment types in the app. Specific paleoenvironments are not.
@@ -1848,13 +1902,12 @@ sub coll_search_args {
     
     push @args, [ resgroup => delete $p{research_group} ] if defined $p{research_group};
     
-    # Anything else has no counterpart in the app, and there must be something to search
-    # for.
+    # There must be something to search for.
     
     my $sortby = delete $p{sortby} // '';
     my $sortorder = delete $p{sortorder} // '';
     
-    return if %p || ! @args;
+    return unless @args;
     
     if ( my $order = $COLL_SEARCH_ORDER{$sortby} )
     {
