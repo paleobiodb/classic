@@ -426,6 +426,11 @@ before role => sub {
 
 # Whenever a user record is updated, we need to check if it has a person_no value.  If so, then we
 # update the corresponding record in the table 'pbdb.person'.
+#
+# [Changed by Claude under the guidance of Michael McClennen: when the name or institution
+# is copied to the person record, its 'modified' date is set. It was never set, so
+# people/list could not select people by it. Other changes, such as a login, leave it
+# alone.]
 
 around update => sub {
     
@@ -450,6 +455,7 @@ around update => sub {
 	my $sql = "
 		UPDATE pbdb.person join users as u using (person_no)
 		SET person.first_name = u.first_name,
+		    person.modified = now(),
 		    person.middle = u.middle_name,
 		    person.last_name = u.last_name,
 		    person.name = 
@@ -469,7 +475,8 @@ around update => sub {
 	
 	my $sql = "
 		UPDATE pbdb.person join users as u using (person_no)
-		SET person.institution = u.institution
+		SET person.institution = u.institution,
+		    person.modified = now()
 		WHERE person_no = $person_no";
 	
 	$dbh->do($sql);
@@ -674,10 +681,13 @@ sub make_person_no {
     my $role_quoted = $dbh->quote($self->role);
     my $id_quoted = $dbh->quote($self->id || 'xxx');
     
+    # [Changed by Claude under the guidance of Michael McClennen: the person record gets
+    # its 'created' and 'modified' dates, which were left empty.]
+    
     my $sql = " INSERT INTO pbdb.person (name, reversed_name, first_name, middle,
-			last_name, institution, email, is_authorizer, role)
+			last_name, institution, email, is_authorizer, role, created, modified)
 		VALUES ($name_quoted, $reversed_quoted, $first_quoted, $middle_quoted, $last_quoted,
-			$inst_quoted, $email_quoted, $is_authorizer, $role_quoted)";
+			$inst_quoted, $email_quoted, $is_authorizer, $role_quoted, now(), now())";
 
     unless ( $dbh->do($sql) )
     {
@@ -714,8 +724,13 @@ sub set_role {
 
     $dbh->do($sql);
 
+    # [Changed by Claude under the guidance of Michael McClennen: if the role changes, the
+    # person record's 'modified' date is set.]
+    
     $sql = "	UPDATE pbdb.person JOIN users using (person_no)
-		SET pbdb.person.role = $quoted_role
+		SET pbdb.person.modified = if(pbdb.person.role <=> $quoted_role, pbdb.person.modified,
+					      now()),
+		    pbdb.person.role = $quoted_role
 		WHERE users.id = $quoted_id";
     
     $dbh->do($sql);

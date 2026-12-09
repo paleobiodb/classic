@@ -565,7 +565,9 @@ sub displayPreferencesPage {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login( "Please log in first.");
         # return;
     }
@@ -584,7 +586,9 @@ sub setPreferences {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login( "Please log in first.");
         # return;
     }
@@ -969,15 +973,21 @@ sub displaySearchRefs {
     
     my ($q, $s, $dbt, $hbo, $error) = @_;
     
-    # my $error = shift;
+    # [Changed by Claude under the guidance of Michael McClennen: references are searched
+    # for and selected in the refs app. An action that needs a reference calls this with a
+    # message, after queueing itself to be resumed, and the user is sent to select one.
+    # With 'type=classic', the app returns to Classic through 'selectReference' after the
+    # reference is selected, which resumes the queued action. Without a message,
+    # 'type=view' opens the app for searching and 'type=add' for adding a reference;
+    # anything else is a request to select one.]
     
-    my $output = $hbo->stdIncludes( $PAGE_TOP );
-    $output .= PBDB::Reference::displaySearchRefs($dbt,$q,$s,$hbo,$error);
-    $output .= $hbo->stdIncludes( $PAGE_BOTTOM );
+    return redirect '/app/refs?type=classic', 303 if $error;
     
-    $hbo->pageTitle('PBDB Reference Search');
+    my $type = $q->param('type') || '';
     
-    return $output;
+    return redirect '/app/refs', 303 if $type eq 'view';
+    return redirect '/app/refs#add', 303 if $type eq 'add';
+    return redirect '/app/refs?type=classic', 303;
 }
 
 sub selectReference {
@@ -996,7 +1006,9 @@ sub enterReferenceData {
     
     unless ( $s->isLoggedIn() )
     {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
     }
     
     unless ( $s->isDBMember() )
@@ -1030,50 +1042,120 @@ sub editCurrentRef {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
+    # [Changed by Claude under the guidance of Michael McClennen: the current reference is
+    # edited in the refs app. If there is none, the app is opened for searching.]
+    
     my $reference_no = $s->get("reference_no");
     
-    if ( $reference_no ) 
-    {
-	$q->param("reference_no"=>$reference_no);
-	return displayReferenceForm($q, $s, $dbt, $hbo);
-    } 
-    
-    else 
-    {
-	$q->param("type"=>"edit");
-	
-        my $output = $hbo->stdIncludes( $PAGE_TOP );
-	$output .= PBDB::Reference::displaySearchRefs($dbt,$q,$s,$hbo,"<center>Please choose a reference first</center>" );
-        $output .= $hbo->stdIncludes( $PAGE_BOTTOM );
-	
-	$hbo->pageTitle('PBDB Bibliographic Reference Search');
-	
-	return $output;
-    }
+    return redirect "/app/refs#edit=$reference_no", 303 if $reference_no;
+    return redirect '/app/refs', 303;
 }
 
 sub displayRefResults {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $type = $q->param('type');
+    my $type = $q->param('type') || '';
     my $reference_no = $q->numeric_param('reference_no');
     
-    # if ( $type eq 'select' && $reference_no && $reference_no > 0 )
-    # {
-    # 	$s->setReferenceNo($reference_no);
-    # 	PBDB::menu($q, $s, $dbt, $hbo);
-    # }
+    # [Changed by Claude under the guidance of Michael McClennen: references are
+    # displayed, edited, added, searched for, and selected in the refs app, so these
+    # requests are redirected to it. A request to select a reference that matches a single
+    # reference has already been handled by classic_request. A search is passed to the
+    # app with the hash fragment '#search:', and a request to select a reference with
+    # 'type=classic' so that the app returns here afterwards.]
     
-    logRequest($s,$q);
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reference::displayRefResults($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    if ( $reference_no && $reference_no > 0 && $type ne 'select' )
+    {
+	return redirect "/app/refs#edit=$reference_no", 303 if $type eq 'edit';
+	return redirect "/app/refs#display=$reference_no", 303;
+    }
     
-    $hbo->pageTitle('PBDB Bibliographic Reference Results');
+    elsif ( $type eq 'add' )
+    {
+	return redirect '/app/refs#add', 303;
+    }
     
-    return $output;
+    my $url = $type eq 'select' ? '/app/refs?type=classic' : '/app/refs';
+    my $search = ref_search_args($q);
+    
+    $url .= "#search:$search" if $search;
+    
+    # The URL is made absolute, because Dancer unescapes a relative one, which would
+    # break the search parameters.
+    
+    return redirect request->uri_base . $url, 303;
 }
+
+
+# ref_search_args ( q )
+# 
+# Return the parameters of a Classic reference search as the parameters of the hash
+# fragment '#search:' in the refs app, or the empty string if there are none. The author
+# name patterns and the year relations are expressed with wildcards and year ranges.
+# [Added by Claude under the guidance of Michael McClennen]
+
+sub ref_search_args {
+    
+    my ($q) = @_;
+    
+    my @args;
+    
+    if ( my $name = $q->param('name') || $q->param('author') )
+    {
+	my $pattern = $q->param('name_pattern') || '';
+	
+	$name = $pattern =~ /begins/i ? "$name%"
+	      : $pattern =~ /ends/i ? "%$name"
+	      : $pattern =~ /includes/i ? "%$name%"
+				      : $name;
+	
+	push @args, [ author => $name ];
+    }
+    
+    if ( my $year = $q->param('year') )
+    {
+	my $relation = $q->param('year_relation') || '';
+	
+	if ( $year =~ /^\d{4}$/ && $relation =~ /after/i )
+	{
+	    $year = ($year + 1) . '-';
+	}
+	
+	elsif ( $year =~ /^\d{4}$/ && $relation =~ /before/i )
+	{
+	    $year = '-' . ($year - 1);
+	}
+	
+	push @args, [ pubyr => $year ];
+    }
+    
+    push @args, [ reftitle => $q->param('reftitle') ] if $q->param('reftitle');
+    push @args, [ pubtitle => $q->param('pubtitle') ] if $q->param('pubtitle');
+    
+    # Names of people are given as 'Last, F.', and the API expects 'F. Last'.
+    
+    foreach my $p ( [ 'authorizer_reversed', 'authorizer' ], [ 'enterer_reversed', 'enterer' ] )
+    {
+	if ( my $person = $q->param($p->[0]) )
+	{
+	    $person = "$2 $1" if $person =~ /^\s*(.+?)\s*,\s*(.+?)\s*$/;
+	    push @args, [ $p->[1] => $person ];
+	}
+    }
+    
+    my %ORDER = ( author => 'author', year => 'pubyr', publication => 'pubtitle',
+		  'entry date' => 'created' );
+    
+    if ( my $order = $ORDER{$q->param('refsortby') || ''} )
+    {
+	$order .= ($q->param('refsortorder') || '') =~ /desc/i ? '.desc' : '.asc';
+	push @args, [ order => $order ];
+    }
+    
+    return join('&', map { $_->[0] . '=' . uri_escape_utf8($_->[1]) } @args);
+}
+
 
 # sub getReferencesXML {
     
@@ -1102,45 +1184,41 @@ sub displayReferenceForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
-	# login( "Please log in first.");
-	# return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: references are edited
+    # and added in the refs app, which asks the user to log in if necessary.]
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::ReferenceEntry::displayReferenceForm($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    my $reference_no = $q->numeric_param('reference_no');
     
-    $hbo->pageTitleDefault('PBDB Enter Bibliographic Reference');
-    
-    return $output;
+    return redirect "/app/refs#edit=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs#add', 303;
 }
 
 sub displayReference {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reference::displayReference($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    # [Changed by Claude under the guidance of Michael McClennen: references are displayed
+    # in the refs app.]
     
-    $hbo->pageTitle('PBDB Bibliographic Reference');
+    my $reference_no = $q->numeric_param('reference_no');
     
-    return $output;
+    return redirect "/app/refs#display=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs', 303;
 }
 
 sub processReferenceForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::ReferenceEntry::processReferenceForm($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    # [Changed by Claude under the guidance of Michael McClennen: the reference form is no
+    # longer shown, since references are edited in the refs app. A form submitted from a
+    # page loaded before that change is not saved; the reference is displayed in the app
+    # instead.]
     
-    $hbo->pageTitle('PBDB Bibliographic Reference Saved');
+    my $reference_no = $q->numeric_param('reference_no');
     
-    return $output;
+    return redirect "/app/refs#display=$reference_no", 303 if $reference_no && $reference_no > 0;
+    return redirect '/app/refs', 303;
 }
 
 
@@ -1354,7 +1432,9 @@ sub displaySearchCollsForAdd	{
     
 
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -1386,6 +1466,15 @@ sub displaySearchColls {
     
     my ($q, $s, $dbt, $hbo, $error) = @_;
     
+    # [Added by Claude under the guidance of Michael McClennen: a request for a single
+    # collection, or with a type and no other parameters, is redirected to the collections
+    # app (see coll_app_url below). Internal calls with an error message are not.]
+    
+    if ( ! $error && ( my $url = coll_app_url($q) ) )
+    {
+	return redirect $url, 303;
+    }
+    
     # Get the type, passed or on queue
     
     my $type = $q->param("type");
@@ -1400,7 +1489,10 @@ sub displaySearchColls {
     
     my $reference_no = $s->get("reference_no");
     
-    if ( ! $reference_no && $type !~ /^(?:basic|analyze_abundance|view|edit|reclassify_occurrence|count_occurrences|most_common)$/)
+    # [Changed by Claude under the guidance of Michael McClennen: the types
+    # 'count_occurrences' and 'most_common' are removed.]
+    
+    if ( ! $reference_no && $type !~ /^(?:basic|analyze_abundance|view|edit|reclassify_occurrence)$/)
     {
 	# Come back here... requeue our option
 	$s->enqueue_action("displaySearchColls", "type=$type");
@@ -1427,11 +1519,8 @@ sub displaySearchColls {
 |;
     }
     
-    elsif ($type eq 'occurrence_table')
-    {
-	$vars{'reference_no'} = $reference_no;
-	$vars{'limit'} = 20;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: the type
+    # 'occurrence_table' is removed.]
     
    # If there are errors, put them together into an HTML list.
     
@@ -1474,6 +1563,20 @@ sub basicCollectionSearch	{
     
     my ($q, $s, $dbt, $hbo) = @_;
     
+    # [Added by Claude under the guidance of Michael McClennen: a collection given by
+    # number is displayed in the collections app, and a search by name or by a list of
+    # numbers is done there (see coll_search_args).]
+    
+    my $collection_no = $q->numeric_param('collection_no');
+    
+    return redirect "/app/collections#display=$collection_no", 303
+	if $collection_no && $collection_no > 0;
+    
+    if ( my $search = coll_search_args(scalar $q->Vars) )
+    {
+	return redirect request->uri_base . "/app/collections#search:$search", 303;
+    }
+    
     my $output = $hbo->stdIncludes($PAGE_TOP);
     $output .= PBDB::Collection::basicCollectionSearch($dbt,$q,$s,$hbo);
     $output .= $hbo->stdIncludes($PAGE_BOTTOM);
@@ -1484,12 +1587,358 @@ sub basicCollectionSearch	{
 }
 
 
+# coll_app_url ( q )
+# 
+# Return the URL in the collections app that corresponds to a request to
+# displaySearchColls or displayCollResults, or nothing if the request should be handled
+# here. A request is redirected if it selects a single collection by number, or if it has
+# a 'type' and no other parameters. The 'type' chooses the app's mode: displaying,
+# editing a collection, editing its occurrences, or adding a collection. The types that
+# produce reports, such as 'analyze_abundance', have no counterpart in the app. Only the
+# search parameters that Classic's forms and links generate are counted (see
+# coll_search_params below). Others, such as 'goodrequest' which gets a request through
+# nginx's checks for scraping, are ignored. A search for displaying or editing is
+# redirected to the app's '#search:' if the app can do it (see coll_search_args below).
+# That URL is made absolute, because Dancer unescapes a relative one, which would break
+# the search parameters.
+# [Added by Claude under the guidance of Michael McClennen]
+
+my %COLL_APP_MODE = ( '' => 'display', view => 'display', basic => 'display',
+		      edit => 'edit', add => 'add',
+		      edit_occurrence => 'occs', occurrence_list => 'occs',
+		      reid => 'occs', reclassify_occurrence => 'occs' );
+
+sub coll_app_url {
+    
+    my ($q) = @_;
+    
+    my %params = $q->Vars;
+    my $type = $params{type} // '';
+    my $mode = $COLL_APP_MODE{$type};
+    
+    # The links in Classic's result list give 'a=basicCollectionSearch' with the type of
+    # the search, and are always for displaying the collection.
+    
+    $mode = 'display' if ($params{a} // '') eq 'basicCollectionSearch';
+    
+    return unless $mode;
+    
+    my ($collection_no) = ($params{collection_no} // '') =~ /^\s*(\d+)\s*$/;
+    
+    if ( $collection_no && $collection_no > 0 )
+    {
+	$mode = 'display' if $mode eq 'add';
+	return "/app/collections#$mode=$collection_no";
+    }
+    
+    if ( coll_search_params(\%params) )
+    {
+	return unless $mode eq 'display' || $mode eq 'edit';
+	
+	my $search = coll_search_args(\%params) or return;
+	
+	$search .= '&mode=edit' if $mode eq 'edit';
+	
+	return request->uri_base . "/app/collections#search:$search";
+    }
+    
+    return if $type eq '';
+    
+    return $mode eq 'display' ? "/app/collections" : "/app/collections#$mode";
+}
+
+
+# coll_search_args ( params )
+# 
+# Return the parameters of a Classic collection search, given as a hash, as the
+# parameters of the hash fragment '#search:' in the collections app. Nothing is returned
+# if there are no search parameters, or if any of them has no counterpart in the app, so
+# that the search is done here. Parameters other than the ones that Classic's forms and
+# links generate are ignored. The parameters of the search form, of
+# basicCollectionSearch, and of the links that Classic makes to displayCollResults are
+# translated. Classic takes a single number given as a collection name to be a number,
+# a name or a collection date; the app takes it to be a collection number. A sort order
+# that the app does not have is dropped.
+# [Added by Claude under the guidance of Michael McClennen]
+
+# The search parameters that Classic's forms and links generate: the ones that are
+# translated, and the ones that the app has nothing for. Any other parameter is ignored.
+
+my %COLL_SEARCH_TRANSLATED = map { $_ => 1 }
+    qw(collection_list collection_names collection_name quick_search reference_no
+       taxon_name country continent _continent state county
+       max_interval min_interval eml_max_interval eml_min_interval timerule
+       max_interval_no min_interval_no
+       group_formation_member geological_group formation member environment lithologies
+       person_reversed authorizer_reversed enterer_reversed modifier_reversed person_type
+       field_name field_includes research_group sortby sortorder);
+
+my %COLL_SEARCH_UNSUPPORTED = map { $_ => 1 }
+    qw(collection_no taxon_no taxon_list uses_timescale lithification specimen_count
+       occurrences_authorizer_no);
+
+
+# coll_search_params ( params )
+# 
+# Return the names of the search parameters in the given hash that have a value, whether
+# or not the app can do the same search.
+
+sub coll_search_params {
+    
+    my ($params) = @_;
+    
+    return grep { defined $params->{$_} && $params->{$_} ne '' &&
+		  ( $COLL_SEARCH_TRANSLATED{$_} || $COLL_SEARCH_UNSUPPORTED{$_} ) }
+	keys %$params;
+}
+
+my %COLL_SEARCH_TIMERULE = ( contained => 'contain', contain => 'contain',
+			     major => 'major', defined => 'defined' );
+
+my %COLL_SEARCH_PERSON = ( person_reversed => '', authorizer_reversed => 'authorizer',
+			   enterer_reversed => 'enterer', modifier_reversed => 'modifier' );
+
+my %COLL_SEARCH_PERSON_TYPE = ( authorizer => 'authorizer', student => 'authorizer',
+				enterer => 'enterer', modifier => 'modifier', any => 'any' );
+
+my %COLL_SEARCH_ORDER = ( collection_no => 'id', collection_name => 'name',
+			  reference_no => 'ref', geography => 'country',
+			  occurrences => 'occs', created => 'created',
+			  modified => 'modified' );
+
+my %COLL_SEARCH_STRAT = ( geological_group => 'Gp', formation => 'Fm', member => 'Mbr' );
+
+sub coll_search_args {
+    
+    my ($params) = @_;
+    
+    # A search parameter that is not translated keeps the search here.
+    
+    my %p;
+    
+    foreach my $field ( coll_search_params($params) )
+    {
+	return unless $COLL_SEARCH_TRANSLATED{$field};
+	$p{$field} = $params->{$field};
+    }
+    
+    my @args;
+    
+    # A list of collection numbers and ranges is given to the app as numbers. A name from
+    # basicCollectionSearch that ends with the rank of a stratum is a stratum.
+    
+    if ( defined(my $list = delete $p{collection_list}) )
+    {
+	return unless $list =~ /^[\d\s,]+$/;
+	$list =~ s/\s+//g;
+	push @args, [ coll_id => $list ];
+    }
+    
+    foreach my $field ( 'collection_names', 'collection_name', 'quick_search' )
+    {
+	my $name = delete $p{$field} // next;
+	
+	if ( $name =~ /^[\d\s,-]+$/ )
+	{
+	    $name =~ s/\s+//g;
+	    push @args, [ coll_id => $name ];
+	}
+	
+	elsif ( $field ne 'collection_names' &&
+		$name =~ /^(.+?) (?:group|grp|formation|fm|member|mbr)$/i )
+	{
+	    push @args, [ strat => $1 ];
+	}
+	
+	else
+	{
+	    push @args, [ name => $name ];
+	}
+    }
+    
+    if ( defined(my $ref = delete $p{reference_no}) )
+    {
+	return unless $ref =~ /^[\d\s,]+$/;
+	$ref =~ s/\s+//g;
+	push @args, [ ref_id => $ref ];
+    }
+    
+    push @args, [ taxon => delete $p{taxon_name} ] if defined $p{taxon_name};
+    
+    # Classic selects collections that are in both the country and the continent, so the
+    # continent adds nothing when a country is given.
+    
+    my $continent = delete $p{continent} // delete $p{_continent};
+    delete $p{_continent};
+    
+    if ( my $cc = delete $p{country} // $continent )
+    {
+	push @args, [ cc => $cc ];
+    }
+    
+    push @args, [ state => delete $p{state} ] if defined $p{state};
+    push @args, [ county => delete $p{county} ] if defined $p{county};
+    
+    # The time interval names may have a prefix such as 'Early' from a separate menu. The
+    # app takes ages only as whole numbers. An interval may also be given by number, as
+    # 'max_interval_no' or 'min_interval_no', which is used only if there is no name, as
+    # Classic does. The app takes it as an identifier such as 'int:25'.
+    
+    my $eml_max = delete $p{eml_max_interval};
+    my $eml_min = delete $p{eml_min_interval};
+    my $timerule = delete $p{timerule};
+    
+    foreach my $i ( [ 'max_interval', $eml_max, 'early' ], [ 'min_interval', $eml_min, 'late' ] )
+    {
+	my $interval = delete $p{$i->[0]};
+	my $interval_no = delete $p{"$i->[0]_no"};
+	
+	if ( defined $interval )
+	{
+	    return if $interval =~ /^[\d.]+$/ && $interval !~ /^\d+$/;
+	    
+	    $interval = "$i->[1] $interval" if $i->[1] && $interval !~ /^\d+$/;
+	}
+	
+	elsif ( defined $interval_no )
+	{
+	    return unless $interval_no =~ /^\d+$/ && $interval_no > 0;
+	    
+	    $interval = "int:$interval_no";
+	}
+	
+	else
+	{
+	    next;
+	}
+	
+	push @args, [ $i->[2] => $interval ];
+	
+	if ( $timerule )
+	{
+	    my $rule = $COLL_SEARCH_TIMERULE{$timerule} // return;
+	    push @args, [ timerule => $rule ] unless grep { $_->[0] eq 'timerule' } @args;
+	}
+    }
+    
+    # The app has a single field for strata, which takes a list of names. A stratum of a
+    # particular rank is given with the abbreviation of the rank. The API requires a
+    # collection to match the names of each rank given, as Classic does, so a group and a
+    # formation together select that formation in that group. A name containing a comma
+    # cannot be given, and the values NULL_OR_EMPTY and NOT_NULL_OR_EMPTY have no
+    # counterpart.
+    # [Changed by Claude under the guidance of Michael McClennen: names of several ranks
+    # are given as a list. Only one could be given before.]
+    
+    my @strata;
+    
+    foreach my $field ( 'group_formation_member', 'geological_group', 'formation', 'member' )
+    {
+	my $stratum = delete $p{$field} // next;
+	
+	return if $stratum =~ /NULL_OR_EMPTY|,/ || grep { $_->[0] eq 'strat' } @args;
+	
+	$stratum .= " $COLL_SEARCH_STRAT{$field}" if $COLL_SEARCH_STRAT{$field};
+	push @strata, $stratum;
+    }
+    
+    push @args, [ strat => join(',', @strata) ] if @strata;
+    
+    # The broad paleoenvironments that Classic recognizes, in the order in which it checks
+    # for them, are paleoenvironment types in the app. Specific paleoenvironments are not.
+    
+    if ( defined(my $env = delete $p{environment}) )
+    {
+	my $envtype = $env =~ /general/i ? undef
+		    : $env =~ /terrestrial/i ? 'terrestrial'
+		    : $env =~ /^marine/i ? 'marine'
+		    : $env =~ /siliciclastic/i ? 'silicic'
+		    : $env =~ /carbonate/i ? 'carbonate'
+		    : $env =~ /^(lacustrine|fluvial|karst|reef|offshore)$/i ? lc $1
+		    : $env =~ /^marginal.marine$/i ? 'marginal'
+		    : $env =~ /^shallow.subtidal$/i ? 'stshallow'
+		    : $env =~ /^deep.subtidal$/i ? 'stdeep'
+		    : $env =~ /^slope.basin$/i ? 'slope,basin'
+		    : undef;
+	
+	return unless $envtype;
+	push @args, [ envtype => $envtype ];
+    }
+    
+    push @args, [ lithology => delete $p{lithologies} ] if defined $p{lithologies};
+    
+    # Names of people are given as 'Last, F.', and the API expects 'F. Last'. The person
+    # type 'student' is searched as an authorizer, as Classic does.
+    
+    my $person_type = delete $p{person_type};
+    my @people = grep { defined $p{$_} } keys %COLL_SEARCH_PERSON;
+    
+    if ( @people )
+    {
+	return if @people > 1;
+	
+	my $person = delete $p{$people[0]};
+	my $type = $COLL_SEARCH_PERSON{$people[0]} ||
+	    $COLL_SEARCH_PERSON_TYPE{$person_type // 'authorizer'} // return;
+	
+	$person = "$2 $1" if $person =~ /^\s*(.+?)\s*,\s*(.+?)\s*$/;
+	push @args, [ person => $person ];
+	push @args, [ person_type => $type ] unless $type eq 'authorizer';
+    }
+    
+    # Classic ignores a field value without a field name. The field 'assembl_comps' is
+    # called 'size_classes' in the app.
+    
+    my $field_name = delete $p{field_name};
+    
+    if ( defined(my $value = delete $p{field_includes}) )
+    {
+	if ( $field_name )
+	{
+	    $field_name = 'size_classes' if $field_name eq 'assembl_comps';
+	    push @args, [ md_field => $field_name ], [ md_value => $value ];
+	}
+    }
+    
+    push @args, [ resgroup => delete $p{research_group} ] if defined $p{research_group};
+    
+    # There must be something to search for.
+    
+    my $sortby = delete $p{sortby} // '';
+    my $sortorder = delete $p{sortorder} // '';
+    
+    return unless @args;
+    
+    if ( my $order = $COLL_SEARCH_ORDER{$sortby} )
+    {
+	my $desc = $sortorder =~ /desc/i;
+	
+	push @args, [ order => $order . ($desc ? '.desc' : '.asc') ]
+	    unless $order eq 'id' && ! $desc;
+    }
+    
+    return join('&', map { $_->[0] . '=' . uri_escape_utf8($_->[1]) } @args);
+}
+
+
+
 # User submits completed collection search form
 # System displays matching collection results
 # Called during collections search, and by displayReIDForm() routine.
 sub displayCollResults {
     
     my ($q, $s, $dbt, $hbo, $dataRows) = @_;
+    
+    # [Added by Claude under the guidance of Michael McClennen: a request for a single
+    # collection, or with a type and no other parameters, is redirected to the collections
+    # app (see coll_app_url below). The links in the result list below go to this action
+    # with 'a=basicCollectionSearch' and a collection number. Internal calls that pass in
+    # result rows are not redirected.]
+    
+    if ( ! $dataRows && ( my $url = coll_app_url($q) ) )
+    {
+	return redirect $url, 303;
+    }
     
     my $output = '';
     
@@ -1530,7 +1979,10 @@ sub displayCollResults {
     
     else
     {
-	if ($q->param("type") =~ /occurrence_table|occurrence_list|count_occurrences|most_common/ ||
+	# [Changed by Claude under the guidance of Michael McClennen: the types
+	# 'count_occurrences', 'most_common', and 'occurrence_table' are removed.]
+	
+	if ($q->param("type") =~ /occurrence_list/ ||
             $q->param('taxon_name') && ($q->param('type') eq "reid" ||
                                         $q->param('type') eq "reclassify_occurrence")) {
             # We're passing the collection_nos directly to the functions, so pass all of them                                            
@@ -1552,6 +2004,9 @@ sub displayCollResults {
     
     my $exec_url = ($type =~ /view/) ? "" : $WRITE_URL;
     
+    # [Changed by Claude under the guidance of Michael McClennen: the type 'most_common'
+    # is removed.]
+    
     my $action = ($type eq "add") ? "displayCollectionDetails"
 	       : ($type eq "edit") ? "displayCollectionForm"
 	       : ($type eq "view") ? "displayCollectionDetails"
@@ -1560,7 +2015,6 @@ sub displayCollResults {
 #              : ($type eq "analyze_abundance") ? "rarefyAbundances"
 	       : ($type eq "reid") ? "displayOccsForReID"
 	       : ($type eq "reclassify_occurrence") ?  "startDisplayOccurrenceReclassify"
-	       : ($type eq "most_common") ? "displayMostCommonTaxa"
 	       : "displayCollectionDetails";
 
 	# GET COLLECTIONS
@@ -1568,7 +2022,7 @@ sub displayCollResults {
 	# which function to use depends on whether the user is adding a collection
     my $sql;
     
-    my ($errors,$warnings,$occRows) = ([],[],[]);
+    my ($errors,$warnings) = ([],[]);
     
     if ( $q->param('type') eq "add" )
     {
@@ -1613,16 +2067,6 @@ sub displayCollResults {
 	    $options{'taxon_list'} = \@in_list if (@in_list);
 	}
 	
-	if ($type eq "count_occurrences")
-	{
-	    $options{'count_occurrences'} = 1;
-	}
-	
-	if ($type eq "most_common")
-	{
-	    $options{'include_old_ids'} = 0;
-	}
-	
 	if ( $options{view} =~ /standard/ )
 	{
 	    $options{sortby} ||= 'collection_no';
@@ -1631,7 +2075,7 @@ sub displayCollResults {
 	
 	$options{'calling_script'} = "displayCollResults";
 	
-	($dataRows,$ofRows,$errors,$occRows) = 
+	($dataRows,$ofRows,$errors) = 
 	    PBDB::Collection::getCollections($dbt, $s, \%options, $fields);
 	
 	if ( ref $errors eq 'ARRAY' && @$errors )
@@ -1650,23 +2094,11 @@ sub displayCollResults {
     
     my $displayRows = scalar(@dataRows);	# get number of rows to display
     
-    if ( $type eq 'occurrence_table' && @dataRows)
-    {
-	my @colls = map {$_->{collection_no}} @dataRows;
-	return displayOccurrenceTable($q, $s, $dbt, $hbo, \@colls);
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: the types
+    # 'count_occurrences', 'most_common', and 'occurrence_table' are removed. The routines
+    # that displayed their results no longer existed, so they gave a 500 error.]
     
-    elsif ( $type eq 'count_occurrences' && @dataRows)
-    {
-	return PBDB::Collection::countOccurrences($dbt,$hbo,\@dataRows,$occRows);
-    }
-    
-    elsif ( $type eq 'most_common' && @dataRows)
-    {
-	return displayMostCommonTaxa(\@dataRows);
-    }
-    
-    elsif ( $displayRows > 1  || ($displayRows == 1 && $type eq "add"))
+    if ( $displayRows > 1  || ($displayRows == 1 && $type eq "add"))
     {
 	# go right to the chase with ReIDs if a taxon_rank was specified
 	if ($q->param('taxon_name') && ($q->param('type') eq "reid" ||
@@ -2077,7 +2509,9 @@ sub displayCollectionForm {
     
     # Have to be logged in
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login("Please log in first.");
         # return;
     }
@@ -2096,7 +2530,9 @@ sub processCollectionForm {
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
         # login("Please log in first.");
         # return;
     }
@@ -2113,6 +2549,14 @@ sub processCollectionForm {
 sub displayCollectionDetails {
     
     my ($q, $s, $dbt, $hbo) = @_;
+    
+    # [Added by Claude under the guidance of Michael McClennen: a collection given by
+    # number is displayed in the collections app.]
+    
+    my $collection_no = $q->numeric_param('collection_no');
+    
+    return redirect "/app/collections#display=$collection_no", 303
+	if $collection_no && $collection_no > 0;
     
     logRequest($s,$q);
 
@@ -2773,7 +3217,9 @@ sub reviewOpinionsForm	{
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -2792,7 +3238,9 @@ sub reviewOpinions	{
     my ($q, $s, $dbt, $hbo) = @_;
     
     if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The page was generated anyway, and sent as the redirect body.]
+	return redirect '/login?reason=login', 303;
 	# login( "Please log in first.");
 	# return;
     }
@@ -2951,22 +3399,13 @@ sub searchOccurrenceMisspellingForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    if (!$s->isDBMember()) {
-        # have to be logged in
-        # $s->enqueue_action("searchOccurrenceMisspellingForm" );
-	redirect '/login?reason=login', 303;
-        # login( "Please log in first." );
-        # return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
     
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::TypoChecker::searchOccurrenceMisspellingForm ($dbt,$q,$s,$hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
-    
-    $hbo->pageTitle('PBDB Misspelling Search');
-
-    return $output;
+    return redirect occs_app_url($q), 303;
 }
+
 
 sub occurrenceMisspellingForm {
     
@@ -3000,16 +3439,17 @@ sub submitOccurrenceMisspelling {
 ##############
 ## Reclassify stuff
 
-sub startStartReclassifyOccurrences	{
+sub startStartReclassifyOccurrences {
     
     my ($q, $s, $dbt, $hbo) = @_;
-
-    my $output = $hbo->stdIncludes($PAGE_TOP);
-    $output .= PBDB::Reclassify::startReclassifyOccurrences($q, $s, $dbt, $hbo);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
-
-    return $output;
+    
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
+    
+    return redirect occs_app_url($q), 303;
 }
+
 
 sub startDisplayOccurrenceReclassify	{
     
@@ -3114,8 +3554,9 @@ sub basicTaxonInfo	{
     
     if ( $result =~ /^\d+$/ )
     {
-	redirect "/classic/basicTaxonInfo?rdr=1&taxon_no=$result", 303;
-	return $result;
+	# [Changed by Claude under the guidance of Michael McClennen: return after
+	# redirecting. The taxon number was sent as the body of the redirect, in a page.]
+	return redirect "/classic/basicTaxonInfo?rdr=1&taxon_no=$result", 303;
     }
     
     else
@@ -3601,39 +4042,28 @@ sub displayReIDCollsAndOccsSearchForm {
     
     my ($q, $s, $dbt, $hbo) = @_;
     
-    # Have to be logged in
-    if (!$s->isDBMember()) {
-	redirect '/login?reason=login', 303;
-	# login( "Please log in first.",'displayReIDCollsAndOccsSearchForm');
-	# return;
-    }
+    # [Changed by Claude under the guidance of Michael McClennen: occurrences are
+    # reidentified, reclassified, and corrected in the collections app, so this redirects
+    # to its occurrence mode (see occs_app_url below).]
     
-    # Have to have a reference #
-    my $reference_no = $s->get("reference_no");
-    if ( ! $reference_no ) {
-	$s->enqueue_action('displayReIDCollsAndOccsSearchForm');
-	$q->param('type' => 'select');
-	return displaySearchRefs($q, $s, $dbt, $hbo, "<center>Please choose a reference first</center>" );
-    }	
-    
-    my %vars = $q->Vars();
-    $vars{'enterer_me'} = $s->get('enterer_reversed');
-    $vars{'submit'} = "Search for reidentifications";
-    $vars{'page_title'} = "Reidentifications search form";
-    $vars{'action'} = "displayCollResults";
-    $vars{'type'} = "reid";
+    return redirect occs_app_url($q), 303;
+}
 
-    # Spit out the HTML
+
+# occs_app_url ( q )
+# 
+# Return the URL of the occurrence mode of the collections app: for the collection given
+# by 'collection_no' if it is a single number, otherwise for searching for collections.
+# [Added by Claude under the guidance of Michael McClennen]
+
+sub occs_app_url {
     
-    my $output = $hbo->stdIncludes( $PAGE_TOP );
-    $output .= PBDB::PBDBUtil::printIntervalsJava($dbt,1);
-    $output .= PBDB::Person::makeAuthEntJavascript($dbt);
-    $output .= $hbo->populateHTML('search_occurrences_form',\%vars);
-    $output .= $hbo->stdIncludes($PAGE_BOTTOM);
+    my ($q) = @_;
     
-    $hbo->pageTitle('PBDB Reidentifications Search');
+    my ($collection_no) = ($q->param('collection_no') // '') =~ /^\s*(\d+)\s*$/;
     
-    return $output;
+    return $collection_no && $collection_no > 0 ? "/app/collections#occs=$collection_no"
+						: "/app/collections#occs";
 }
 
 
