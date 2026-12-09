@@ -190,7 +190,7 @@ sub displayTaxonInfoResults {
     }
     
     my ($is_real_user,$not_bot) = (0,1);
-    if ($q->request_method() eq 'POST' || $q->param('is_real_user') || $s->isDBMember()) {
+    if ($q->request_method() eq 'POST' || $q->param('real_user') || $s->isDBMember()) {
         $is_real_user = 1;
         $not_bot = 1;
     }
@@ -1024,10 +1024,10 @@ sub doCollections{
 					$formatted_no =~ s/([0-9])/type locality: $1/;
 				}
 				if ( $iscrown{$no} > 0 )	{
-				    my $link = makeObTag("basicCollectionSearch", "collection_no=$no&amp;is_real_user=$is_real_user");
+				    my $link = makeObTag("basicCollectionSearch", "collection_no=$no&amp;real_user=$is_real_user");
 				    $formatted_no =~ s/([0-9])/$link<b>$1<\/b>/;
 				} else	{
-				    my $link = makeObTag("basicCollectionSearch", "collection_no=$no&amp;is_real_user=$is_real_user");
+				    my $link = makeObTag("basicCollectionSearch", "collection_no=$no&amp;real_user=$is_real_user");
 				    $formatted_no =~ s/([0-9])/${link}$1/;
 				}
 				$output .= $formatted_no;
@@ -1194,17 +1194,17 @@ sub displayTaxonClassification {
 	    
 	    if ( $cof->{class} )
 	    {
-		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{class_no}&is_real_user=1", $cof->{class});
+		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{class_no}&real_user=1", $cof->{class});
 	    }
 	    
 	    if ( $cof->{order} )
 	    {
-		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{order_no}&is_real_user=1", $cof->{order});
+		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{order_no}&real_user=1", $cof->{order});
 	    }
 
 	    if ( $cof->{family} )
 	    {
-		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{family_no}&is_real_user=1", $cof->{family});
+		push @links, makeAnchor('checkTaxonInfo', "taxon_no=$cof->{family_no}&real_user=1", $cof->{family});
 	    }
 
 	    $cofHTML = join(' - ', @links);
@@ -1289,9 +1289,9 @@ sub displayTaxonClassification {
                 } 
                 my $link;
                 if ($taxon_no) {
-                    $link = makeAnchor("checkTaxonInfo", "taxon_no=$taxon_no&amp;is_real_user=$is_real_user", $show_name);
+                    $link = makeAnchor("checkTaxonInfo", "taxon_no=$taxon_no&amp;real_user=$is_real_user", $show_name);
                 } else {
-                    $link = makeAnchor("checkTaxonInfo", "taxon_name=$taxon_name&amp;is_real_user=$is_real_user", $show_name);
+                    $link = makeAnchor("checkTaxonInfo", "taxon_name=$taxon_name&amp;real_user=$is_real_user", $show_name);
                 }
                 $output .= qq|<td align="center">$taxon_rank</td>|.
                            qq|<td align="center">$link</td>|.
@@ -1388,7 +1388,7 @@ sub displayRelatedTaxa {
 		my @syn_links;                                                         
 		my @synonyms = @{$record->{'synonyms'}};
 		push @syn_links, $_->{'taxon_name'} for @synonyms;
-		my $link = makeATag("checkTaxonInfo", "taxon_no=$record->{taxon_no}&amp;is_real_user=$is_real_user") . $record->{taxon_name};
+		my $link = makeATag("checkTaxonInfo", "taxon_no=$record->{taxon_no}&amp;real_user=$is_real_user") . $record->{taxon_name};
 		$link .= " (syn. ".join(", ",@syn_links).")" if @syn_links;
 		$link .= "</a>";
 		if ($type_taxon_no && $type_taxon_no == $record->{'taxon_no'}) {
@@ -1415,7 +1415,7 @@ sub displayRelatedTaxa {
                     my @syn_links;
                     my @synonyms = @{$record->{'synonyms'}};
                     push @syn_links, $_->{'taxon_name'} for @synonyms;
-                    my $link = makeAnchor("checkTaxonInfo", "taxon_no=$record->{taxon_no}&amp;is_real_user=$is_real_user") . $record->{taxon_name};
+                    my $link = makeAnchor("checkTaxonInfo", "taxon_no=$record->{taxon_no}&amp;real_user=$is_real_user") . $record->{taxon_name};
                     $link .= " (syn. ".join(", ",@syn_links).")" if @syn_links;
                     $link .= "</a>";
                     push @sister_taxa_links, $link;
@@ -1468,11 +1468,11 @@ sub displayRelatedTaxa {
                     $occ_name .= " ".$row->{'species_name'};
                     if ($species) {
                         if ($species ne $row->{'species_name'}) {
-                            my $link = makeAnchor("checkTaxonInfo", "taxon_name=$occ_name&amp;is_real_user=$is_real_user", $occ_name);
+                            my $link = makeAnchor("checkTaxonInfo", "taxon_name=$occ_name&amp;real_user=$is_real_user", $occ_name);
                             push @possible_sister_taxa_links, $link;
                         }
                     } else {
-                        my $link = makeAnchor("checkTaxonInfo", "taxon_name=$occ_name&amp;is_real_user=$is_real_user", $occ_name);
+                        my $link = makeAnchor("checkTaxonInfo", "taxon_name=$occ_name&amp;real_user=$is_real_user", $occ_name);
                         push @possible_child_taxa_links, $link;
                     }
                 }
@@ -1693,7 +1693,7 @@ sub getSynonymyParagraph	{
 		for my $row ( @results )	{
 			if ( $row->{'spelling_reason'} =~ /rank/ )	{
 			# rank was changed at some point
-				$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;is_real_user=$is_real_user", $taxon->{taxon_name}) .
+				$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;real_user=$is_real_user", $taxon->{taxon_name}) .
 				    " was named as $article $rank. ";
 				$rankchanged++;
 				last;
@@ -1701,11 +1701,11 @@ sub getSynonymyParagraph	{
 		}
 		# rank was never changed
 		if ( ! $rankchanged )	{
-			$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;is_real_user=$is_real_user", $taxon->{taxon_name}) .
+			$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;real_user=$is_real_user", $taxon->{taxon_name}) .
 			    " is $article $rank. ";
 		}
 	} else	{
-		$text .= "<i>" . makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;is_real_user=$is_real_user", $taxon->{taxon_name}) . 
+		$text .= "<i>" . makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;real_user=$is_real_user", $taxon->{taxon_name}) . 
 		    "</i> was named by ";
 	        if ($taxon->{'ref_is_authority'}) {
 			$text .= PBDB::Reference::formatShortRef($taxon,'alt_pubyr'=>1,'show_comments'=>1,'link_id'=>1);
@@ -1739,7 +1739,7 @@ sub getSynonymyParagraph	{
             if ($row->{'taxon_rank'} =~ /genus|species/) {
                 $taxon_name = "<i>".$taxon_name."</i>";
             }
-            $text .= makeAnchor("checkTaxonInfo", "taxon_no=$row->{taxon_no}&amp;is_real_user=$is_real_user", $taxon_name) . ", ";
+            $text .= makeAnchor("checkTaxonInfo", "taxon_no=$row->{taxon_no}&amp;real_user=$is_real_user", $taxon_name) . ", ";
         }
         $text =~ s/, $/. /;
     }
@@ -1914,7 +1914,7 @@ sub getSynonymyParagraph	{
         #if ($taxon->{'taxon_rank'} =~ /genus|species/) {
         #    $taxon_name = "<i>$taxon_name</i>";
         #}
-        #$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;is_real_user=$is_real_user", $taxon_name) . " was assigned ";
+        #$text .= makeAnchor("checkTaxonInfo", "taxon_no=$taxon->{taxon_no}&amp;real_user=$is_real_user", $taxon_name) . " was assigned ";
         $text .= "It was assigned";
         for(my $j=0;$j<@parents_ordered;$j++) {
             my $parent_no = $parents_ordered[$j];
@@ -1925,7 +1925,7 @@ sub getSynonymyParagraph	{
             if ($parent->{'taxon_rank'} =~ /genus|species/) {
                 $parent_name = "<i>$parent_name</i>";
             }
-            $text .= " to " . makeAnchor("checkTaxonInfo", "taxon_no=$parent->{taxon_no}&amp;is_real_user=$is_real_user", $parent_name) . " by ";
+            $text .= " to " . makeAnchor("checkTaxonInfo", "taxon_no=$parent->{taxon_no}&amp;real_user=$is_real_user", $parent_name) . " by ";
             $text .= printReferenceList(\@parent_array,$best_opinion);
             $text .= "; ";
         }
@@ -2064,7 +2064,7 @@ sub printTypeInfo	{
                 $coll_row->{'place'} =~ s/Lao People's Democratic Republic/Laos/;
                 $coll_row->{'place'} =~ s/(United Kingdom|Russian Federation|Czech Republic|Netherlands|Dominican Republic|Bahamas|Philippines|Netherlands Antilles|United Arab Emirates|Marshall Islands|Congo|Seychelles)/the $1/;
                 $text .= "Its type locality is ";
-		$text .= makeObAnchor("basicCollectionSearch", "collection_no=$taxon->{type_locality}&amp;is_real_user=$is_real_user", 
+		$text .= makeObAnchor("basicCollectionSearch", "collection_no=$taxon->{type_locality}&amp;real_user=$is_real_user", 
 				    $coll_row->{'collection_name'});
 		$text .= ", which is in $strat $lith $fm $coll_row->{'place'}. ";
             }
@@ -2081,7 +2081,7 @@ sub printTypeInfo	{
             if ( $preface )	{
                 $text .= "Its type is ";
             }
-            $text .= makeObAnchor("$taxonInfoGoal", "taxon_no=$type_taxon->{taxon_no}&amp;is_real_user=$is_real_user", $type_taxon_name) . ". ";  
+            $text .= makeObAnchor("$taxonInfoGoal", "taxon_no=$type_taxon->{taxon_no}&amp;real_user=$is_real_user", $type_taxon_name) . ". ";  
         }
     }
 
@@ -3651,7 +3651,7 @@ sub basicTaxonInfo	{
     my $dbh = $dbt->dbh;
     
 	my ($is_real_user,$not_bot) = (1,1);
-	if (! $q->request_method() eq 'POST' && ! $q->param('is_real_user') && ! $s->isDBMember()) {
+	if (! $q->request_method() eq 'POST' && ! $q->param('real_user') && ! $s->isDBMember()) {
 		$is_real_user = 0;
 		$not_bot = 0;
 	}
@@ -4356,10 +4356,10 @@ sub basicTaxonInfo	{
 			    $min_interval_where = "&amp;min_interval_no=$min_interval";
 			}
 			if ( $country !~ /United States|Canada/ || ! @states )	{
-			    $list .= makeObAnchor("displayCollResults", "$taxon_param&amp;max_interval=$max_interval$min_interval_where&amp;country=$country&amp;is_real_user=$is_real_user&amp;basic=yes&amp;type=view&amp;match_subgenera=1", $shortcountry) . " (".$bycountry{$i}{$c};
+			    $list .= makeObAnchor("displayCollResults", "$taxon_param&amp;max_interval=$max_interval$min_interval_where&amp;country=$country&amp;real_user=$is_real_user&amp;basic=yes&amp;type=view&amp;match_subgenera=1", $shortcountry) . " (".$bycountry{$i}{$c};
 			} else	{
 			    for my $j ( 0..$#states )	{
-				$states[$j] = makeObAnchor("displayCollResults", "$taxon_param&amp;max_interval=$max_interval$min_interval_where&amp;country=$country&amp;state=$states[$j]&amp;is_real_user=$is_real_user&amp;basic=yes&amp;type=view&amp;match_subgenera=1", $states[$j]);
+				$states[$j] = makeObAnchor("displayCollResults", "$taxon_param&amp;max_interval=$max_interval$min_interval_where&amp;country=$country&amp;state=$states[$j]&amp;real_user=$is_real_user&amp;basic=yes&amp;type=view&amp;match_subgenera=1", $states[$j]);
 			    }
 			    $list .= "$country ($bycountry{$i}{$c}";
 			    $list .= ": ".join(', ',@states);
@@ -4411,12 +4411,12 @@ sub basicTaxonInfo	{
 	{
 	    if ( $taxon_no )
 	    {
-		$output .= "<p>" . makeObAnchor("checkTaxonInfo", "taxon_no=$taxon_no&amp;is_real_user=1", "Show more details") . "</p>\n\n";
+		$output .= "<p>" . makeObAnchor("checkTaxonInfo", "taxon_no=$taxon_no&amp;real_user=1", "Show more details") . "</p>\n\n";
 	    }
 	    
 	    else
 	    {
-		$output .= "<p>" . makeObAnchor("checkTaxonInfo", "taxon_name=$taxon_name&amp;is_real_user=1", "Show more details") . "</p>\n\n";
+		$output .= "<p>" . makeObAnchor("checkTaxonInfo", "taxon_name=$taxon_name&amp;real_user=1", "Show more details") . "</p>\n\n";
 	    }
 	    
 	    if ( $s->isDBMember() && $taxon_no && $s->get('role') =~ /authorizer|student|technician/ )

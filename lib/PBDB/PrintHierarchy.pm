@@ -643,7 +643,7 @@ sub printBox {
     my $extant = ( $taxon->{'extant'} !~ /y/i ) ? "&dagger;" : "";
     my $taxoninfo = PBDB::TaxonInfo::italicize($taxon);
     my $rank = $shortranks{$taxon->{'taxon_rank'}} // 'Unr.';
-    my $name = "$rank $extant" . makeAnchor("checkTaxonInfo", "taxon_no=$taxon_no&is_real_user=1", $taxoninfo);
+    my $name = "$rank $extant" . makeAnchor("checkTaxonInfo", "taxon_no=$taxon_no&real_user=1", $taxoninfo);
 
     $name .= " ".PBDB::TaxonInfo::formatShortAuthor($taxon) if $taxon->{'author1last'};
     $name .= " [".$taxon->{'common_name'}."]" if $taxon->{'common_name'};
