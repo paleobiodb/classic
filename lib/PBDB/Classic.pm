@@ -1564,12 +1564,18 @@ sub basicCollectionSearch	{
     my ($q, $s, $dbt, $hbo) = @_;
     
     # [Added by Claude under the guidance of Michael McClennen: a collection given by
-    # number is displayed in the collections app.]
+    # number is displayed in the collections app, and a search by name or by a list of
+    # numbers is done there (see coll_search_args).]
     
     my $collection_no = $q->numeric_param('collection_no');
     
     return redirect "/app/collections#display=$collection_no", 303
 	if $collection_no && $collection_no > 0;
+    
+    if ( my $search = coll_search_args(scalar $q->Vars) )
+    {
+	return redirect request->uri_base . "/app/collections#search:$search", 303;
+    }
     
     my $output = $hbo->stdIncludes($PAGE_TOP);
     $output .= PBDB::Collection::basicCollectionSearch($dbt,$q,$s,$hbo);
@@ -1590,7 +1596,9 @@ sub basicCollectionSearch	{
 # editing a collection, editing its occurrences, or adding a collection. The types that
 # produce reports, such as 'analyze_abundance', have no counterpart in the app. The
 # action name ('a' or 'action'), the route parameter 'path_action', and empty parameters
-# are ignored.
+# are ignored. A search for displaying or editing is redirected to the app's '#search:'
+# if the app can do it (see coll_search_args below). That URL is made absolute, because
+# Dancer unescapes a relative one, which would break the search parameters.
 # [Added by Claude under the guidance of Michael McClennen]
 
 my %COLL_APP_MODE = ( '' => 'display', view => 'display', basic => 'display',
@@ -1624,9 +1632,235 @@ sub coll_app_url {
     my @other = grep { ! /^(?:a|action|type|path_action)$/ &&
 			   defined $params{$_} && $params{$_} ne '' } keys %params;
     
-    return if @other || $type eq '';
+    if ( @other )
+    {
+	return unless $mode eq 'display' || $mode eq 'edit';
+	
+	my $search = coll_search_args(\%params) or return;
+	
+	$search .= '&mode=edit' if $mode eq 'edit';
+	
+	return request->uri_base . "/app/collections#search:$search";
+    }
+    
+    return if $type eq '';
     
     return $mode eq 'display' ? "/app/collections" : "/app/collections#$mode";
+}
+
+
+# coll_search_args ( params )
+# 
+# Return the parameters of a Classic collection search, given as a hash, as the
+# parameters of the hash fragment '#search:' in the collections app. Nothing is returned
+# if there are no search parameters, or if any of them has no counterpart in the app, so
+# that the search is done here. The parameters of the search form, of
+# basicCollectionSearch, and of the links that Classic makes to displayCollResults are
+# translated. Classic takes a single number given as a collection name to be a number,
+# a name or a collection date; the app takes it to be a collection number. A sort order
+# that the app does not have is dropped.
+# [Added by Claude under the guidance of Michael McClennen]
+
+my %COLL_SEARCH_IGNORE = map { $_ => 1 } qw(a action type path_action basic use_primary
+					     view wild limit is_real_user last_collection);
+
+my %COLL_SEARCH_TIMERULE = ( contained => 'contain', contain => 'contain',
+			     major => 'major', defined => 'defined' );
+
+my %COLL_SEARCH_PERSON = ( person_reversed => '', authorizer_reversed => 'authorizer',
+			   enterer_reversed => 'enterer', modifier_reversed => 'modifier' );
+
+my %COLL_SEARCH_PERSON_TYPE = ( authorizer => 'authorizer', student => 'authorizer',
+				enterer => 'enterer', modifier => 'modifier', any => 'any' );
+
+my %COLL_SEARCH_ORDER = ( collection_no => 'id', collection_name => 'name',
+			  reference_no => 'ref', geography => 'country',
+			  occurrences => 'occs', created => 'created',
+			  modified => 'modified' );
+
+my %COLL_SEARCH_STRAT = ( geological_group => 'Gp', formation => 'Fm', member => 'Mbr' );
+
+sub coll_search_args {
+    
+    my ($params) = @_;
+    
+    my %p = map { $_ => $params->{$_} }
+	grep { defined $params->{$_} && $params->{$_} ne '' && ! $COLL_SEARCH_IGNORE{$_} }
+	    keys %$params;
+    
+    my @args;
+    
+    # A list of collection numbers and ranges is given to the app as numbers. A name from
+    # basicCollectionSearch that ends with the rank of a stratum is a stratum.
+    
+    if ( defined(my $list = delete $p{collection_list}) )
+    {
+	return unless $list =~ /^[\d\s,]+$/;
+	$list =~ s/\s+//g;
+	push @args, [ coll_id => $list ];
+    }
+    
+    foreach my $field ( 'collection_names', 'collection_name', 'quick_search' )
+    {
+	my $name = delete $p{$field} // next;
+	
+	if ( $name =~ /^[\d\s,-]+$/ )
+	{
+	    $name =~ s/\s+//g;
+	    push @args, [ coll_id => $name ];
+	}
+	
+	elsif ( $field ne 'collection_names' &&
+		$name =~ /^(.+?) (?:group|grp|formation|fm|member|mbr)$/i )
+	{
+	    push @args, [ strat => $1 ];
+	}
+	
+	else
+	{
+	    push @args, [ name => $name ];
+	}
+    }
+    
+    if ( defined(my $ref = delete $p{reference_no}) )
+    {
+	return unless $ref =~ /^[\d\s,]+$/;
+	$ref =~ s/\s+//g;
+	push @args, [ ref_id => $ref ];
+    }
+    
+    push @args, [ taxon => delete $p{taxon_name} ] if defined $p{taxon_name};
+    
+    # Classic selects collections that are in both the country and the continent, so the
+    # continent adds nothing when a country is given.
+    
+    my $continent = delete $p{continent} // delete $p{_continent};
+    delete $p{_continent};
+    
+    if ( my $cc = delete $p{country} // $continent )
+    {
+	push @args, [ cc => $cc ];
+    }
+    
+    push @args, [ state => delete $p{state} ] if defined $p{state};
+    push @args, [ county => delete $p{county} ] if defined $p{county};
+    
+    # The time interval names may have a prefix such as 'Early' from a separate menu. The
+    # app takes ages only as whole numbers.
+    
+    my $eml_max = delete $p{eml_max_interval};
+    my $eml_min = delete $p{eml_min_interval};
+    my $timerule = delete $p{timerule};
+    
+    foreach my $i ( [ 'max_interval', $eml_max, 'early' ], [ 'min_interval', $eml_min, 'late' ] )
+    {
+	my $interval = delete $p{$i->[0]} // next;
+	
+	return if $interval =~ /^[\d.]+$/ && $interval !~ /^\d+$/;
+	
+	$interval = "$i->[1] $interval" if $i->[1] && $interval !~ /^\d+$/;
+	push @args, [ $i->[2] => $interval ];
+	
+	if ( $timerule )
+	{
+	    my $rule = $COLL_SEARCH_TIMERULE{$timerule} // return;
+	    push @args, [ timerule => $rule ] unless grep { $_->[0] eq 'timerule' } @args;
+	}
+    }
+    
+    # The app has a single field for a stratum of any rank. A stratum of a particular rank
+    # is given with the abbreviation of the rank, which the API accepts. Only one stratum
+    # can be given, and the values NULL_OR_EMPTY and NOT_NULL_OR_EMPTY have no
+    # counterpart.
+    
+    my @strata = grep { defined $p{$_} } 'group_formation_member', keys %COLL_SEARCH_STRAT;
+    
+    if ( @strata )
+    {
+	my $stratum = delete $p{$strata[0]};
+	
+	return if @strata > 1 || grep { $_->[0] eq 'strat' } @args;
+	return if $stratum =~ /NULL_OR_EMPTY/;
+	
+	$stratum .= " $COLL_SEARCH_STRAT{$strata[0]}" if $COLL_SEARCH_STRAT{$strata[0]};
+	push @args, [ strat => $stratum ];
+    }
+    
+    # The broad paleoenvironments that Classic recognizes, in the order in which it checks
+    # for them, are paleoenvironment types in the app. Specific paleoenvironments are not.
+    
+    if ( defined(my $env = delete $p{environment}) )
+    {
+	my $envtype = $env =~ /general/i ? undef
+		    : $env =~ /terrestrial/i ? 'terrestrial'
+		    : $env =~ /^marine/i ? 'marine'
+		    : $env =~ /siliciclastic/i ? 'silicic'
+		    : $env =~ /carbonate/i ? 'carbonate'
+		    : $env =~ /^(lacustrine|fluvial|karst|reef|offshore)$/i ? lc $1
+		    : $env =~ /^marginal.marine$/i ? 'marginal'
+		    : $env =~ /^shallow.subtidal$/i ? 'stshallow'
+		    : $env =~ /^deep.subtidal$/i ? 'stdeep'
+		    : $env =~ /^slope.basin$/i ? 'slope,basin'
+		    : undef;
+	
+	return unless $envtype;
+	push @args, [ envtype => $envtype ];
+    }
+    
+    push @args, [ lithology => delete $p{lithologies} ] if defined $p{lithologies};
+    
+    # Names of people are given as 'Last, F.', and the API expects 'F. Last'. The person
+    # type 'student' is searched as an authorizer, as Classic does.
+    
+    my $person_type = delete $p{person_type};
+    my @people = grep { defined $p{$_} } keys %COLL_SEARCH_PERSON;
+    
+    if ( @people )
+    {
+	return if @people > 1;
+	
+	my $person = delete $p{$people[0]};
+	my $type = $COLL_SEARCH_PERSON{$people[0]} ||
+	    $COLL_SEARCH_PERSON_TYPE{$person_type // 'authorizer'} // return;
+	
+	$person = "$2 $1" if $person =~ /^\s*(.+?)\s*,\s*(.+?)\s*$/;
+	push @args, [ person => $person ];
+	push @args, [ person_type => $type ] unless $type eq 'authorizer';
+    }
+    
+    # Classic ignores a field value without a field name. The field 'assembl_comps' is
+    # called 'size_classes' in the app.
+    
+    my $field_name = delete $p{field_name};
+    
+    if ( defined(my $value = delete $p{field_includes}) )
+    {
+	if ( $field_name )
+	{
+	    $field_name = 'size_classes' if $field_name eq 'assembl_comps';
+	    push @args, [ md_field => $field_name ], [ md_value => $value ];
+	}
+    }
+    
+    push @args, [ resgroup => delete $p{research_group} ] if defined $p{research_group};
+    
+    # Anything else has no counterpart in the app, and there must be something to search
+    # for.
+    
+    my $sortby = delete $p{sortby} // '';
+    my $sortorder = delete $p{sortorder} // '';
+    
+    return if %p || ! @args;
+    
+    if ( my $order = $COLL_SEARCH_ORDER{$sortby} )
+    {
+	my $desc = $sortorder =~ /desc/i;
+	
+	push @args, [ order => $order . ($desc ? '.desc' : '.asc') ]
+	    unless $order eq 'id' && ! $desc;
+    }
+    
+    return join('&', map { $_->[0] . '=' . uri_escape_utf8($_->[1]) } @args);
 }
 
 
@@ -2258,6 +2492,14 @@ sub processCollectionForm {
 sub displayCollectionDetails {
     
     my ($q, $s, $dbt, $hbo) = @_;
+    
+    # [Added by Claude under the guidance of Michael McClennen: a collection given by
+    # number is displayed in the collections app.]
+    
+    my $collection_no = $q->numeric_param('collection_no');
+    
+    return redirect "/app/collections#display=$collection_no", 303
+	if $collection_no && $collection_no > 0;
     
     logRequest($s,$q);
 
