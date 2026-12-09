@@ -1601,7 +1601,7 @@ sub basicCollectionInfo	{
     if ( ! $is_bot )
     {
 	($is_real_user,$not_bot) = (1,1);
-	if (! $q->request_method() =~ /GET|POST/i && ! $q->param('is_real_user') && ! $s->isDBMember())	{
+	if (! $q->request_method() =~ /GET|POST/i && ! $q->param('real_user') && ! $s->isDBMember())	{
 	    $is_real_user = 0;
 	    $not_bot = 0;
 	} elsif (PBDB::PBDBUtil::checkForBot())	{
