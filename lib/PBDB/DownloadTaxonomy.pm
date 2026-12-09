@@ -167,7 +167,10 @@ sub getTaxonomyXML {
 			$letts[0] =~ tr/[a-z]/[A-Z]/;
 			$output .= "<rank>".join('',@letts)."</rank>\n";
 				$output .= "<name_html>$p->{taxon_name}</name_html>\n";
-			$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$p->{taxon_no}&amp;is_real_user=0</url>\n";
+			# [Changed by Claude under the guidance of Michael
+			# McClennen: the parameter 'is_real_user' is now
+			# called 'real_user'.]
+			$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$p->{taxon_no}&amp;real_user=0</url>\n";
 			$output .= "</taxon>\n";
 		    }
 		    $output .= "</classification>\n";
@@ -195,7 +198,10 @@ sub getTaxonomyXML {
 				$output .= "<infraspecies_marker></infraspecies_marker>\n";
 				$output .= "<infraspecies>$infraspecies</infraspecies>\n";
 				$output .= "<author>$auth</author>\n";
-				$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$i->{taxon_no}&amp;is_real_user=0</url>\n";
+				# [Changed by Claude under the guidance of Michael
+				# McClennen: the parameter 'is_real_user' is now
+				# called 'real_user'.]
+				$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$i->{taxon_no}&amp;real_user=0</url>\n";
 				$output .= "</infraspecies>\n";
 			    }
 			    $output .= "</infraspecies_for_this_species>\n";
@@ -278,7 +284,10 @@ sub formatNameXML	{
 		$output .= "<additional_comments>".$n->{comments}."</additional_comments>\n";
 	}
 	# call to taxon info using taxon_no
-	$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$n->{taxon_no}&amp;is_real_user=0</url>\n";
+	# [Changed by Claude under the guidance of Michael
+	# McClennen: the parameter 'is_real_user' is now
+	# called 'real_user'.]
+	$output .= "<url>http://paleodb.org/classic?action=basicTaxonInfo&amp;taxon_no=$n->{taxon_no}&amp;real_user=0</url>\n";
 	if ( $q->param('response') ne "full" )  	{
 		$output .= "<online_resource></online_resource>\n";
 	}

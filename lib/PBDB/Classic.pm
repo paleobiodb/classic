@@ -1661,8 +1661,12 @@ sub coll_app_url {
 # that the app does not have is dropped.
 # [Added by Claude under the guidance of Michael McClennen]
 
+# The parameter 'is_real_user' is now called 'real_user', but older links have the old
+# name.
+
 my %COLL_SEARCH_IGNORE = map { $_ => 1 } qw(a action type path_action basic use_primary
-					     view wild limit is_real_user last_collection);
+					     view wild limit real_user is_real_user
+					     last_collection);
 
 my %COLL_SEARCH_TIMERULE = ( contained => 'contain', contain => 'contain',
 			     major => 'major', defined => 'defined' );
