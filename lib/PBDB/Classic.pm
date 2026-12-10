@@ -1467,7 +1467,7 @@ sub displaySearchColls {
     my ($q, $s, $dbt, $hbo, $error) = @_;
     
     # [Added by Claude under the guidance of Michael McClennen: a request for a single
-    # collection, or with a type and no other parameters, is redirected to the collections
+    # collection, or with no search parameters, is redirected to the collections
     # app (see coll_app_url below). Internal calls with an error message are not.]
     
     if ( ! $error && ( my $url = coll_app_url($q) ) )
@@ -1572,10 +1572,16 @@ sub basicCollectionSearch	{
     return redirect "/app/collections#display=$collection_no", 303
 	if $collection_no && $collection_no > 0;
     
-    if ( my $search = coll_search_args(scalar $q->Vars) )
+    if ( my $search = coll_search_args(scalar $q->Vars, $q) )
     {
 	return redirect request->uri_base . "/app/collections#search:$search", 303;
     }
+    
+    # [Added by Claude under the guidance of Michael McClennen: a request with no search
+    # parameters goes to the app's search panel.]
+    
+    return redirect "/app/collections#search", 303
+	unless coll_search_params(scalar $q->Vars);
     
     my $output = $hbo->stdIncludes($PAGE_TOP);
     $output .= PBDB::Collection::basicCollectionSearch($dbt,$q,$s,$hbo);
@@ -1592,7 +1598,9 @@ sub basicCollectionSearch	{
 # Return the URL in the collections app that corresponds to a request to
 # displaySearchColls or displayCollResults, or nothing if the request should be handled
 # here. A request is redirected if it selects a single collection by number, or if it has
-# a 'type' and no other parameters. The 'type' chooses the app's mode: displaying,
+# no search parameters, with or without a 'type'. [Changed by Claude under the guidance
+# of Michael McClennen: a request with neither goes to the app's search panel, through
+# '#search'; it was handled here.] The 'type' chooses the app's mode: displaying,
 # editing a collection, editing its occurrences, or adding a collection. The types that
 # produce reports, such as 'analyze_abundance', have no counterpart in the app. Only the
 # search parameters that Classic's forms and links generate are counted (see
@@ -1635,20 +1643,18 @@ sub coll_app_url {
     {
 	return unless $mode eq 'display' || $mode eq 'edit';
 	
-	my $search = coll_search_args(\%params) or return;
+	my $search = coll_search_args(\%params, $q) or return;
 	
 	$search .= '&mode=edit' if $mode eq 'edit';
 	
 	return request->uri_base . "/app/collections#search:$search";
     }
     
-    return if $type eq '';
-    
-    return $mode eq 'display' ? "/app/collections" : "/app/collections#$mode";
+    return $mode eq 'display' ? "/app/collections#search" : "/app/collections#$mode";
 }
 
 
-# coll_search_args ( params )
+# coll_search_args ( params, q )
 # 
 # Return the parameters of a Classic collection search, given as a hash, as the
 # parameters of the hash fragment '#search:' in the collections app. Nothing is returned
@@ -1658,7 +1664,7 @@ sub coll_app_url {
 # basicCollectionSearch, and of the links that Classic makes to displayCollResults are
 # translated. Classic takes a single number given as a collection name to be a number,
 # a name or a collection date; the app takes it to be a collection number. A sort order
-# that the app does not have is dropped.
+# that the app does not have is dropped. The request q gives the prefix of a taxon number.
 # [Added by Claude under the guidance of Michael McClennen]
 
 # The search parameters that Classic's forms and links generate: the ones that are
@@ -1666,7 +1672,7 @@ sub coll_app_url {
 
 my %COLL_SEARCH_TRANSLATED = map { $_ => 1 }
     qw(collection_list collection_names collection_name quick_search reference_no
-       taxon_name country continent _continent state county
+       taxon_name taxon_no country continent _continent state county
        max_interval min_interval eml_max_interval eml_min_interval timerule
        max_interval_no min_interval_no
        group_formation_member geological_group formation member environment lithologies
@@ -1674,20 +1680,22 @@ my %COLL_SEARCH_TRANSLATED = map { $_ => 1 }
        field_name field_includes research_group sortby sortorder);
 
 my %COLL_SEARCH_UNSUPPORTED = map { $_ => 1 }
-    qw(collection_no taxon_no taxon_list uses_timescale lithification specimen_count
+    qw(collection_no taxon_list uses_timescale lithification specimen_count
        occurrences_authorizer_no);
 
 
 # coll_search_params ( params )
 # 
 # Return the names of the search parameters in the given hash that have a value, whether
-# or not the app can do the same search.
+# or not the app can do the same search. [Changed by Claude under the guidance of Michael
+# McClennen: an identifier of 0, such as 'taxon_no=0', means none, and is ignored.]
 
 sub coll_search_params {
     
     my ($params) = @_;
     
     return grep { defined $params->{$_} && $params->{$_} ne '' &&
+		  ! ( /_no$/ && $params->{$_} =~ /^\s*0+\s*$/ ) &&
 		  ( $COLL_SEARCH_TRANSLATED{$_} || $COLL_SEARCH_UNSUPPORTED{$_} ) }
 	keys %$params;
 }
@@ -1710,7 +1718,7 @@ my %COLL_SEARCH_STRAT = ( geological_group => 'Gp', formation => 'Fm', member =>
 
 sub coll_search_args {
     
-    my ($params) = @_;
+    my ($params, $q) = @_;
     
     # A search parameter that is not translated keeps the search here.
     
@@ -1761,6 +1769,19 @@ sub coll_search_args {
 	return unless $ref =~ /^[\d\s,]+$/;
 	$ref =~ s/\s+//g;
 	push @args, [ ref_id => $ref ];
+    }
+    
+    # [Changed by Claude under the guidance of Michael McClennen: a taxon number is sent
+    # as 'taxon', and the app gives it to the API as 'base_id'. As in getCollections, it
+    # selects the taxon and its children, and wins over a taxon name. Its prefix 'txn' or
+    # 'var' is kept, and a bare number is given the prefix 'txn'.]
+    
+    if ( defined(my $taxon_no = delete $p{taxon_no}) )
+    {
+	my ($prefix, $num) = $taxon_no =~ /^(?:(txn|var):)?([1-9]\d*)$/i or return;
+	$prefix = lc($prefix || ($q && $q->id_prefix('taxon_no')) || 'txn');
+	delete $p{taxon_name};
+	push @args, [ taxon => "$prefix:$num" ];
     }
     
     push @args, [ taxon => delete $p{taxon_name} ] if defined $p{taxon_name};
@@ -1930,7 +1951,7 @@ sub displayCollResults {
     my ($q, $s, $dbt, $hbo, $dataRows) = @_;
     
     # [Added by Claude under the guidance of Michael McClennen: a request for a single
-    # collection, or with a type and no other parameters, is redirected to the collections
+    # collection, or with no search parameters, is redirected to the collections
     # app (see coll_app_url below). The links in the result list below go to this action
     # with 'a=basicCollectionSearch' and a collection number. Internal calls that pass in
     # result rows are not redirected.]
@@ -4830,8 +4851,12 @@ sub new {
     {
 	foreach my $k ( keys $params_ref->%* )
 	{
+	    # [Changed by Claude under the guidance of Michael McClennen: the prefix of the
+	    # identifier, if any, is kept (see id_prefix below).]
+	    
 	    if ( $IDTYPE{$k} && $params_ref->{$k} =~ $IDTYPE{$k} )
 	    {
+		$request->{id_prefix}{$k} = lc $1 if $1;
 		$params_ref->{$k} = $2;
 	    }
 	}
@@ -4848,6 +4873,8 @@ sub reset_params {
     return unless ref $params_ref eq 'HASH';
     
     $request->{params} = $params_ref;
+    # [Added by Claude under the guidance of Michael McClennen]
+    $request->{id_prefix} = { };
     
     my $action = $params_ref->{a} || $params_ref->{action};
     
@@ -4944,6 +4971,21 @@ sub numeric_param {
     {
 	return '';
     }
+}
+
+
+# id_prefix ( param )
+# 
+# Return the prefix of the identifier given as the value of the specified parameter in
+# the request, such as 'txn' or 'var' for 'taxon_no', which new() takes off. Return
+# nothing if there was none.
+# [Added by Claude under the guidance of Michael McClennen]
+
+sub id_prefix {
+    
+    my ($request, $param) = @_;
+    
+    return $request->{id_prefix} && $request->{id_prefix}{$param};
 }
 
 
