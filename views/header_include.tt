@@ -50,7 +50,7 @@
       <span class="sr-only">Toggle navigation</span>
       MENU
     </button>
-    <a class="navbar-brand" href="/"><img src="/public/images/logo_white.png" alt="PaleobioDB" title="PBDB Home" style="margin-top: -12px"></a>
+    <a class="navbar-brand" href="/"><img src="/public/images/logo_white.png" alt="Home Page" title="Home" style="margin-top: -12px"></a>
   </div>
         <div class="collapse navbar-collapse">
           <ul class="nav navbar-nav">

@@ -1349,7 +1349,7 @@ sub quickSearch	{
 	    if ( $taxon )
 	    {
 		$q->param('taxon_name' => $qs);
-		return redirect "/classic/basicTaxonInfo?taxon_name=$qs", 303;
+		return redirect "/classic/basicTaxonInfo?rdr=1&taxon_name=$qs", 303;
 		# return basicTaxonInfo($q, $s, $dbt, $hbo);
 	    }
 	}
